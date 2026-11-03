@@ -5,22 +5,12 @@ import type { FileEntry } from '@/types'
 import { useChecklistEditor } from '@/composables/useChecklistEditor'
 import { useEditableFile } from '@/composables/useFileContent'
 import { adoptIds } from '@/utils/merge'
+import { makeTodoItem, parseTodo, serializeTodo, type TodoItem } from '@/utils/todo'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EditableFileState from '@/components/files/EditableFileState.vue'
 import TodoRow from '@/components/files/TodoRow.vue'
 
 const props = defineProps<{ entry: FileEntry; active?: boolean }>()
-
-interface TodoItem {
-  id: number
-  text: string
-  done: boolean
-}
-
-let nextId = 1
-function makeItem(text: string, done: boolean): TodoItem {
-  return { id: nextId++, text, done }
-}
 
 const items         = ref<TodoItem[]>([])
 const completedOpen = ref(true)
@@ -34,35 +24,9 @@ const activeItems = computed<TodoItem[]>({
   set: (reordered) => { items.value = [...reordered, ...completedItems.value] },
 })
 
-// ── Parse / serialize ───────────────────────────────────────────────────────
-// On-disk format: one task per line, "[ ] text" (open) or "[x] text" (done).
-const ITEM_RE = /^\s*\[([ xX])\]\s?(.*)$/
-
-function parse(content: string): TodoItem[] {
-  const parsed: TodoItem[] = []
-  for (const line of content.split('\n')) {
-    if (line.trim() === '') continue
-    const match = ITEM_RE.exec(line)
-    if (match) {
-      parsed.push(makeItem(match[2] ?? '', match[1]!.toLowerCase() === 'x'))
-    } else {
-      // Non-checkbox line — keep its content so hand-edited files lose nothing.
-      parsed.push(makeItem(line.trim(), false))
-    }
-  }
-  return parsed
-}
-
-function serialize(list: TodoItem[]): string {
-  // Active items first (in display order), completed items at the bottom.
-  const ordered = [...list.filter((item) => !item.done), ...list.filter((item) => item.done)]
-  if (ordered.length === 0) return ''
-  return ordered.map((item) => `${item.done ? '[x]' : '[ ]'} ${item.text}`.trimEnd()).join('\n') + '\n'
-}
-
 // ── Item operations ──────────────────────────────────────────────────────────
 const { setRowRef, focusItem, toggle, removeItem, newItemAfter, addItem, onBackspaceEmpty } =
-  useChecklistEditor(items, () => makeItem('', false))
+  useChecklistEditor(items, () => makeTodoItem('', false))
 
 function clearCompleted() {
   items.value = items.value.filter((item) => !item.done)
@@ -71,14 +35,14 @@ function clearCompleted() {
 // ── Load / auto-save ─────────────────────────────────────────────────────────
 const { loading, loadError, tooLarge, saveLabel } = useEditableFile(() => props.entry, {
   state: items,
-  parse,
-  serialize,
+  parse: parseTodo,
+  serialize: serializeTodo,
   onLoaded() {
-    // Start a fresh / empty file with one row, like Google Keep. Only steal focus
-    // when this is the active panel — neighbouring carousel panels mount off-screen
-    // and focusing them would scroll/break the preview slider.
+    // Start a fresh / empty file with one row. Only steal focus when this is the
+    // active panel — neighbouring carousel panels mount off-screen and focusing
+    // them would scroll/break the preview slider.
     if (items.value.length === 0) {
-      const fresh = makeItem('', false)
+      const fresh = makeTodoItem('', false)
       items.value.push(fresh)
       if (props.active !== false) focusItem(fresh.id)
     }

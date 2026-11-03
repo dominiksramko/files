@@ -127,4 +127,14 @@ describe('renderMarkdown line breaks', () => {
     expect(renderMarkdown(typed, 'board.kanban', { lineBreaks: true }))
       .toBe('<p>first line<br>second line</p>\n<p>new paragraph</p>\n')
   })
+
+  it.each([
+    ['\\r\\n', 'first line\r\nsecond line'],
+    ['\\r', 'first line\rsecond line'],
+    ['U+2028', 'first line\u2028second line'],
+    ['U+2029', 'first line\u2029second line'],
+    ['U+0085', 'first line\u0085second line'],
+  ])('keeps a %s line break as typed too, as pasted text may have', (_name, pasted) => {
+    expect(renderMarkdown(pasted, 'board.kanban', { lineBreaks: true })).toBe('<p>first line<br>second line</p>\n')
+  })
 })

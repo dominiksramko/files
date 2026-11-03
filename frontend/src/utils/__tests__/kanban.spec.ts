@@ -394,3 +394,41 @@ describe('buildCardMenu', () => {
     expect(buildCardMenu(board, -1, makeActions())).toEqual([])
   })
 })
+
+describe('line breaks of every kind', () => {
+  it.each([
+    ['Windows (\\r\\n)', '\r\n'],
+    ['old Mac (\\r)', '\r'],
+    ['Unicode line separator', '\u2028'],
+  ])('reads a board with %s line breaks', (_name, lineBreak) => {
+    const board = parseKanban(['## To do', '- Plan', '  first line', '  second line', '  - [x] step'].join(lineBreak))
+    expect(board.columns.map((column) => column.title)).toEqual(['To do'])
+    expect(board.columns[0]!.cards).toHaveLength(1)
+    const card = cardNamed(board, 'Plan')
+    expect(card.description).toBe('first line\nsecond line')
+    expect(card.checklist.map((item) => item.text)).toEqual(['step'])
+  })
+
+  it.each([
+    ['\\r\\n', 'first line\r\nsecond line'],
+    ['U+2028', 'first line\u2028second line'],
+    ['U+2029', 'first line\u2029second line'],
+  ])('keeps a description pasted with %s line breaks in the card when saved', (_name, description) => {
+    const board = parseKanban('## To do\n- Plan\n')
+    cardNamed(board, 'Plan').description = description
+    const file = serializeKanban(board)
+    expect(file).toBe('## To do\n- Plan\n  first line\n  second line\n')
+    const reread = parseKanban(file)
+    expect(reread.columns[0]!.cards).toHaveLength(1)
+    expect(cardNamed(reread, 'Plan').description).toBe('first line\nsecond line')
+  })
+
+  it('keeps titles and checklist items with a pasted line break on one line', () => {
+    const board = parseKanban('## To do\n- Plan\n  - [ ] step\n')
+    const card = board.columns[0]!.cards[0]!
+    card.title = 'Plan\u2028the trip'
+    card.checklist[0]!.text = 'book\u2028hotel'
+    board.columns[0]!.title = 'To\u2028do'
+    expect(serializeKanban(board)).toBe('## To do\n- Plan the trip\n  - [ ] book hotel\n')
+  })
+})

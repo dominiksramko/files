@@ -6,6 +6,7 @@ import { fileCategory } from '@/utils/formatters'
 import { adoptIds } from '@/utils/merge'
 import { nameOf, parentOf, relativePath, resolvePath } from '@/utils/paths'
 import { queryString, withKeys } from '@/utils/query'
+import { normalizeLineBreaks, singleLine } from '@/utils/text'
 
 // .kanban boards are Markdown, so they stay readable and editable by hand:
 //
@@ -363,7 +364,7 @@ export function parseKanban(content: string): KanbanBoard {
     pendingBlankLines = 0
   }
 
-  for (const line of content.replace(/\r\n/g, '\n').split('\n')) {
+  for (const line of normalizeLineBreaks(content).split('\n')) {
     const columnMatch = COLUMN_RE.exec(line)
     if (columnMatch) {
       finishCard()
@@ -411,11 +412,7 @@ export function parseKanban(content: string): KanbanBoard {
 }
 
 // ── Serialize ────────────────────────────────────────────────────────────────
-// Titles and checklist items are single-line in the file.
-function singleLine(text: string): string {
-  return text.replace(/\s*\n\s*/g, ' ').trim()
-}
-
+// Titles, attachments and checklist items are single-line in the file.
 function serializeCard(card: KanbanCard): string[] {
   const titleLine = [
     '-',
@@ -426,7 +423,7 @@ function serializeCard(card: KanbanCard): string[] {
   ].filter(Boolean).join(' ')
 
   // Drop leading/trailing blank lines but keep indentation inside the description.
-  const description = card.description.replace(/^(?:[ \t]*\n)+/, '').replace(/(?:\n[ \t]*)+$/, '')
+  const description = normalizeLineBreaks(card.description).replace(/^(?:[ \t]*\n)+/, '').replace(/(?:\n[ \t]*)+$/, '')
   const descriptionLines = description.trim()
     ? description.split('\n').map((line) => (line.trim() ? `  ${line.trimEnd()}` : ''))
     : []

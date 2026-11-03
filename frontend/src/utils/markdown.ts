@@ -4,6 +4,7 @@ import hljs from 'highlight.js/lib/common'
 import { files as filesApi } from '@/utils/api'
 import { escapeHtml } from '@/utils/html'
 import { parentOf } from '@/utils/paths'
+import { normalizeLineBreaks } from '@/utils/text'
 
 // Relative image paths in a Markdown file resolve against that file's folder,
 // so `![](img/a.png)` in `notes/readme.md` streams `notes/img/a.png`.
@@ -36,6 +37,8 @@ const SANITIZE_OPTIONS = {
 // lineBreaks keeps every line break as typed, for text written in a box (a
 // card's description); without it a single line break joins the lines into one
 // paragraph, as Markdown files expect (many are wrapped at a fixed width).
+// Line breaks of every kind count, including the Unicode separators some apps
+// put into copied text, which Markdown on its own runs together.
 export function renderMarkdown(source: string, entryPath: string, { lineBreaks = false } = {}): string {
   const parser = new Marked({
     breaks: lineBreaks,
@@ -50,5 +53,5 @@ export function renderMarkdown(source: string, entryPath: string, { lineBreaks =
       },
     },
   })
-  return DOMPurify.sanitize(parser.parse(source, { async: false }), SANITIZE_OPTIONS)
+  return DOMPurify.sanitize(parser.parse(normalizeLineBreaks(source), { async: false }), SANITIZE_OPTIONS)
 }
