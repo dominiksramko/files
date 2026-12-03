@@ -7,3 +7,13 @@ export function todayIso(): string {
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`
 }
+
+// "Jan 17", with the year when it isn't this one.
+export function shortDate(date: string, today = todayIso(), locale?: string): string {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Date(year!, month! - 1, day!).toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+    year: date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+  })
+}

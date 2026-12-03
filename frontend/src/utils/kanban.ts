@@ -6,6 +6,7 @@ import { todayIso } from '@/utils/dates'
 import { fileCategory } from '@/utils/formatters'
 import { LABEL_PATTERN } from '@/utils/labels'
 import { adoptIds } from '@/utils/merge'
+import { ENTRY_RE, INDENTED_RE, indentedLines, SECTION_RE, withoutOuterBlankLines } from '@/utils/outline'
 import { nameOf, parentOf, relativePath, resolvePath } from '@/utils/paths'
 import { queryString, withKeys } from '@/utils/query'
 import { normalizeLineBreaks, singleLine } from '@/utils/text'
@@ -81,20 +82,7 @@ export function dueStatus(due: string, done = false): 'done' | 'overdue' | 'toda
   return due < today ? 'overdue' : due === today ? 'today' : 'upcoming'
 }
 
-export function formatDue(due: string): string {
-  const [year, month, day] = due.split('-').map(Number)
-  const date = new Date(year!, month! - 1, day)
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: year === new Date().getFullYear() ? undefined : 'numeric',
-  })
-}
-
 // ── Parse ────────────────────────────────────────────────────────────────────
-const COLUMN_RE = /^##(?:\s+(.*))?$/
-const CARD_RE = /^[-*](?:\s+(.*))?$/
-const INDENTED_RE = /^(?: {2}|\t)(.*)$/
 const CHECKLIST_RE = /^[-*]\s+\[([ xX])\](?:\s(.*))?$/
 const ATTACHMENT_RE = /^@file\s+(\S.*)$/
 const TRAILING_META_RE = new RegExp(`(?:^|\\s+)(#${LABEL_PATTERN}|@\\d{4}-\\d{2}-\\d{2}|@done)$`, 'u')
@@ -329,7 +317,7 @@ export function parseKanban(content: string): KanbanBoard {
   }
 
   for (const line of normalizeLineBreaks(content).split('\n')) {
-    const columnMatch = COLUMN_RE.exec(line)
+    const columnMatch = SECTION_RE.exec(line)
     if (columnMatch) {
       finishCard()
       column = makeColumn((columnMatch[1] ?? '').trim())
@@ -365,14 +353,14 @@ export function parseKanban(content: string): KanbanBoard {
 
     // A new card: either "- title" or a stray line that we keep as a card.
     finishCard()
-    const cardMatch = CARD_RE.exec(line)
+    const cardMatch = ENTRY_RE.exec(line)
     card = makeCard('')
     Object.assign(card, parseTitleLine(cardMatch ? (cardMatch[1] ?? '') : line))
     column.cards.push(card)
   }
   finishCard()
 
-  return { preamble: preambleLines.join('\n').trim(), columns }
+  return { preamble: withoutOuterBlankLines(preambleLines.join('\n')), columns }
 }
 
 // ── Serialize ────────────────────────────────────────────────────────────────
@@ -386,19 +374,13 @@ function serializeCard(card: KanbanCard): string[] {
     card.dueDone ? '@done' : '',
   ].filter(Boolean).join(' ')
 
-  // Drop leading/trailing blank lines but keep indentation inside the description.
-  const description = normalizeLineBreaks(card.description).replace(/^(?:[ \t]*\n)+/, '').replace(/(?:\n[ \t]*)+$/, '')
-  const descriptionLines = description.trim()
-    ? description.split('\n').map((line) => (line.trim() ? `  ${line.trimEnd()}` : ''))
-    : []
-
   const attachmentLines = card.attachments.map((link) => `  @file ${singleLine(link)}`)
 
   const checklistLines = card.checklist.map((item) =>
     `  - [${item.done ? 'x' : ' '}] ${singleLine(item.text)}`.trimEnd(),
   )
 
-  return [titleLine, ...descriptionLines, ...attachmentLines, ...checklistLines]
+  return [titleLine, ...indentedLines(card.description), ...attachmentLines, ...checklistLines]
 }
 
 export function serializeKanban(board: KanbanBoard): string {

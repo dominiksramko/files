@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dueStatus, formatDue, type KanbanCard } from '@/utils/kanban'
+import { shortDate } from '@/utils/dates'
+import { dueStatus, type KanbanCard } from '@/utils/kanban'
 import { labelColor } from '@/utils/labels'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
@@ -91,7 +92,7 @@ function openMenuBelow(event: MouseEvent) {
         @keydown.enter.stop
       >
         <AppIcon :name="card.dueDone ? 'checkCircle' : 'calendar'" class="size-3.5" />
-        {{ formatDue(card.due) }}
+        {{ shortDate(card.due) }}
       </button>
       <span v-if="hasDescription" title="Has a description">
         <AppIcon name="alignLeft" class="size-3.5" />

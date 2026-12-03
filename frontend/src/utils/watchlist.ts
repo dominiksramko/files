@@ -1,9 +1,10 @@
 import type { LocationQuery } from 'vue-router'
 import type { TitleDetails, TitleMatch } from '@/types'
 import type { IconName } from '@/utils/icons'
-import { todayIso } from '@/utils/dates'
+import { shortDate, todayIso } from '@/utils/dates'
 import { collectLabels, hasLabel } from '@/utils/labels'
 import { adoptIds, mergeText, type MergeResult } from '@/utils/merge'
+import { ENTRY_RE, INDENTED_RE, indentedLines, SECTION_RE, withoutOuterBlankLines } from '@/utils/outline'
 import { queryString, withKeys } from '@/utils/query'
 import { normalizeLineBreaks, singleLine } from '@/utils/text'
 
@@ -633,16 +634,6 @@ function sortName(title: string): string {
 // Whatever the case and the accents, and "Part 2" before "Part 10".
 const titleCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
-// "Jan 17", with the year when it isn't this one.
-function formatAirDate(date: string, today: string, locale?: string): string {
-  const [year, month, day] = date.split('-').map(Number)
-  return new Date(year!, month! - 1, day!).toLocaleDateString(locale, {
-    month: 'short',
-    day: 'numeric',
-    year: date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
-  })
-}
-
 // The episode after the last one seen, as the lookup would number it: past its
 // season's known end (more were counted than there are) it is the next season's first.
 function firstUnseen(entry: WatchlistEntry, next: Progress): Progress {
@@ -681,7 +672,7 @@ export function titleNews(entry: WatchlistEntry, details: TitleDetails, today: s
   }
   // Caught up with what has aired.
   if (airing.date <= today) return afterSeen === null ? null : { kind: 'upcoming', date: airing.date, text: 'No new episode yet' }
-  const day = formatAirDate(airing.date, today, locale)
+  const day = shortDate(airing.date, today, locale)
   return {
     kind: 'upcoming',
     date: airing.date,
@@ -940,9 +931,6 @@ export function foundElsewhere(list: Watchlist, open: WatchStatus, filter: Watch
 }
 
 // ── Parse ────────────────────────────────────────────────────────────────────
-const SECTION_RE = /^##(?:\s+(.*))?$/
-const ENTRY_RE = /^[-*](?:\s+(.*))?$/
-const INDENTED_RE = /^(?: {2}|\t)(.*)$/
 type FieldKey = 'genres' | 'where' | 'progress' | 'episodes' | 'pinned' | 'stopped' | 'link' | 'poster' | 'backdrop'
 const FIELD_RE = /^(genres|where|progress|episodes|pinned|stopped|link|poster|backdrop)\s*:\s*(.*)$/i
 // A year a title can be from: four digits, the first a 1 or a 2.
@@ -1109,12 +1097,6 @@ export function adoptWatchlistIds(previous: Watchlist, next: Watchlist) {
 }
 
 // ── Serialize ────────────────────────────────────────────────────────────────
-// The indentation of its first line stays: it may be what keeps that from
-// being read as a heading or a title.
-function withoutOuterBlankLines(text: string): string {
-  return text.replace(/^(?:[ \t]*\n)+/, '').trimEnd()
-}
-
 // Only what reads back as the same detail is written — and the note as a note:
 // a blank line sets it off where one of its lines would be read as a detail.
 function serializeEntry(entry: WatchlistEntry): string[] {
@@ -1133,8 +1115,7 @@ function serializeEntry(entry: WatchlistEntry): string[] {
   ]
   const detailLines = details.filter(([, value]) => value !== '').map(([key, value]) => `  ${key}: ${value}`)
 
-  const notes = withoutOuterBlankLines(normalizeLineBreaks(entry.notes))
-  const noteLines = notes ? notes.split('\n').map((line) => (line.trim() ? `  ${line.trimEnd()}` : '')) : []
+  const noteLines = indentedLines(entry.notes)
   const firstParagraph = noteLines.includes('') ? noteLines.slice(0, noteLines.indexOf('')) : noteLines
   const readsAsDetails = firstParagraph.some((line) => FIELD_RE.test(line.trim()))
 

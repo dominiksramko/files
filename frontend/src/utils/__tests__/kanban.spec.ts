@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileEntry } from '@/types'
 import {
   addAttachments,
@@ -26,6 +26,8 @@ import {
   withCardLocator,
   type KanbanBoard,
 } from '@/utils/kanban'
+
+afterEach(() => vi.useRealTimers())
 
 const cardNamed = (board: KanbanBoard, title: string) =>
   board.columns.flatMap((column) => column.cards).find((card) => card.title === title)!
@@ -430,5 +432,80 @@ describe('line breaks of every kind', () => {
     card.checklist[0]!.text = 'book\u2028hotel'
     board.columns[0]!.title = 'To\u2028do'
     expect(serializeKanban(board)).toBe('## To do\n- Plan the trip\n  - [ ] book hotel\n')
+  })
+})
+
+const FULL_BOARD = [
+  '# Website',
+  '',
+  'Ours and the agency’s.',
+  '',
+  '## To do',
+  '- Design login page #frontend #ux @2026-11-01',
+  '  Needs a **dark** mode variant.',
+  '',
+  '    indented code',
+  '  @file Website files/mockup.png',
+  '  - [x] wireframe',
+  '  - [ ] build component',
+  '- Fix bug #123',
+  '',
+  '## Doing',
+  '',
+  '## Done',
+  '- Buy domain @2026-10-01 @done',
+  '',
+].join('\n')
+
+describe('parseKanban and serializeKanban', () => {
+  it('read every part of a board, and write it back exactly as it was', () => {
+    const board = parseKanban(FULL_BOARD)
+    expect(board.preamble).toBe('# Website\n\nOurs and the agency’s.')
+    expect(board.columns.map((column) => [column.title, column.cards.map((card) => card.title)])).toEqual([
+      ['To do', ['Design login page', 'Fix bug #123']], // "#123" is no label
+      ['Doing', []],
+      ['Done', ['Buy domain']],
+    ])
+    expect(cardNamed(board, 'Design login page')).toMatchObject({
+      labels: ['frontend', 'ux'],
+      due: '2026-11-01',
+      attachments: ['Website files/mockup.png'],
+      description: 'Needs a **dark** mode variant.\n\n  indented code',
+      checklist: [{ text: 'wireframe', done: true }, { text: 'build component', done: false }],
+    })
+    expect(serializeKanban(board)).toBe(FULL_BOARD)
+    expect(serializeKanban(parseKanban(''))).toBe('')
+  })
+
+  it('keep what a hand-edited file has and they would not write', () => {
+    const board = parseKanban('## To do\r\n* Starred #a @2026-01-01 @2026-02-02\r\nA stray line\r\n\twith a tab\r\n##\r\n-\r\n')
+    expect(board.columns.map((column) => column.title)).toEqual(['To do', ''])
+    expect(board.columns[0]!.cards).toMatchObject([
+      { title: 'Starred #a @2026-01-01', due: '2026-02-02', labels: [] }, // only one date, at the end
+      { title: 'A stray line', description: 'with a tab' },
+    ])
+    const written = serializeKanban(board)
+    expect(written).toBe('## To do\n- Starred #a @2026-01-01 @2026-02-02\n- A stray line\n  with a tab\n\n##\n-\n')
+    expect(serializeKanban(parseKanban(written))).toBe(written)
+  })
+
+  it('keep titles and checklist items on one line each, and blank lines only inside a description', () => {
+    const card = { ...makeCard('Two\n  lines'), description: '\n\nFirst.\n\n\nLast.  \n\n', checklist: [{ id: 1, text: 'one\ntwo', done: false }] }
+    const written = serializeKanban({ preamble: '', columns: [{ id: 1, title: 'To\ndo', cards: [card] }] })
+    expect(written).toBe('## To do\n- Two lines\n  First.\n\n\n  Last.\n  - [ ] one two\n')
+    expect(serializeKanban(parseKanban(written))).toBe(written)
+  })
+
+  it('read text before the first column the same after a save, whatever its indentation', () => {
+    const once = serializeKanban(parseKanban('\n  ## My board\nsome words\n\n## To do\n'))
+    expect(parseKanban(once).columns.map((column) => column.title)).toEqual(['To do'])
+    expect(serializeKanban(parseKanban(once))).toBe(once)
+  })
+})
+
+describe('dueStatus', () => {
+  it('tells what is late from what is for today and what is to come', () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 4, 23, 59) })
+    expect(['2026-12-03', '2026-12-04', '2026-12-05', '2027-01-01'].map((due) => dueStatus(due))).toEqual(['overdue', 'today', 'upcoming', 'upcoming'])
   })
 })
