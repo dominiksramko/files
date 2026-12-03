@@ -65,7 +65,7 @@ async function shows(expected: string[]) {
 }
 
 async function search(query: string) {
-  const input = document.querySelector<HTMLInputElement>('input[type="text"]')!
+  const input = document.querySelector<HTMLInputElement>('input[type="search"]')!
   input.value = query
   input.dispatchEvent(new Event('input'))
   await nextTick()
@@ -115,7 +115,17 @@ describe('ArchiveContents', () => {
     rows()[1]!.click()
     await shows(['TimeManager.lua'])
     expect(router.currentRoute.value.query.archive_at).toBe('WTF/Bob/SavedVariables')
-    expect(document.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('')
+    expect(document.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('')
+  })
+
+  it('clears the search with Escape before that closes it', async () => {
+    const router = await mountArchive('/?archive=Archive.tar.gz')
+    await search('timemanager')
+    const pressEscape = () => document.querySelector('input[type="search"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    pressEscape()
+    await shows(['WTF', 'readme.txt'])
+    pressEscape()
+    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({}))
   })
 
   it('does nothing when a file is clicked outside a search', async () => {

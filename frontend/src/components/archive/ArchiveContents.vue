@@ -8,6 +8,7 @@ import { nameOf, parentOf, relativeTo } from '@/utils/paths'
 import FileBreadcrumb from '@/components/files/FileBreadcrumb.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppLoading from '@/components/ui/AppLoading.vue'
+import AppSearchInput from '@/components/ui/AppSearchInput.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppSpinner from '@/components/ui/AppSpinner.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -59,13 +60,6 @@ function crumbHref(path: string): string {
 
 function close() {
   router.push({ query: withArchiveState(route.query, null) })
-}
-
-// Escape in the search clears it; with nothing to clear it closes the modal.
-function clearSearch(event: KeyboardEvent) {
-  if (!search.value) return
-  event.preventDefault()
-  search.value = ''
 }
 
 // A search result opens itself if it's a folder, else the folder holding it.
@@ -171,17 +165,12 @@ onMounted(() => load())
     <!-- Contents: the list takes the height left and scrolls -->
     <div v-else class="h-full flex flex-col">
       <!-- Search -->
-      <div class="shrink-0 relative mb-2">
-        <AppIcon name="search" class="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-zinc-500 pointer-events-none" />
-        <input
-          v-model="search"
-          type="text"
-          autocomplete="off"
-          :placeholder="folder ? 'Search this folder…' : 'Search the archive…'"
-          class="w-full bg-zinc-800 text-zinc-100 placeholder-zinc-500 rounded-lg pl-8 pr-3 py-2 text-sm border border-transparent focus:outline-none focus:border-zinc-600 transition-colors"
-          @keydown.escape="clearSearch"
-        />
-      </div>
+      <AppSearchInput
+        v-model="search"
+        :label="folder ? 'Search this folder' : 'Search the archive'"
+        :placeholder="folder ? 'Search this folder…' : 'Search the archive…'"
+        class="mb-2 shrink-0"
+      />
       <p class="shrink-0 text-xs text-zinc-500 mb-2">
         <template v-if="searching">{{ shown.length }} {{ shown.length === 1 ? 'match' : 'matches' }}</template>
         <template v-else>{{ shown.length }} {{ shown.length === 1 ? 'item' : 'items' }}</template>

@@ -42,6 +42,7 @@ defineExpose({ focus: () => field.value?.focus() })
       type="search"
       :placeholder="placeholder"
       :aria-label="label"
+      autocomplete="off"
       class="block w-full rounded-lg border border-transparent bg-zinc-800 py-1.5 pl-8 pr-8 text-sm text-zinc-100 placeholder-zinc-400 transition-colors focus:border-zinc-600 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       @keydown.escape="onEscape"
     />
