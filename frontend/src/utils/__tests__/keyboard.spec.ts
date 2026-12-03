@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { isComposing, isModalOpen, isSelect, isTypingTarget, topModal } from '@/utils/keyboard'
+import { ignoreEnterThatPicksAWord, isModalOpen, isSelect, isTypingTarget, topModal } from '@/utils/keyboard'
 
 describe('isTypingTarget', () => {
   it('is true for fields that take text', () => {
@@ -42,11 +42,24 @@ describe('isSelect', () => {
   })
 })
 
-describe('isComposing', () => {
-  it('knows the keys of a word that is still being put together, also Safari’s last one', () => {
-    expect(isComposing(new KeyboardEvent('keydown', { key: 'Enter' }))).toBe(false)
-    expect(isComposing(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))).toBe(true)
-    expect(isComposing(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229 }))).toBe(true)
+describe('ignoreEnterThatPicksAWord', () => {
+  it('keeps the Enter of a word being put together from every field, and no other key', () => {
+    ignoreEnterThatPicksAWord()
+    const field = document.createElement('input')
+    const dialog = document.createElement('div')
+    dialog.append(field)
+    document.body.append(dialog)
+    const heard: string[] = []
+    field.addEventListener('keydown', (event) => heard.push(`field ${event.key}`))
+    dialog.addEventListener('keydown', (event) => heard.push(`dialog ${event.key}`))
+    const press = (init: KeyboardEventInit) => field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
+    press({ key: 'Enter', isComposing: true })
+    press({ key: 'Enter', keyCode: 229 })
+    expect(heard).toEqual([])
+    press({ key: 'Enter' })
+    press({ key: 'a', isComposing: true })
+    expect(heard).toEqual(['field Enter', 'dialog Enter', 'field a', 'dialog a'])
+    dialog.remove()
   })
 })
 

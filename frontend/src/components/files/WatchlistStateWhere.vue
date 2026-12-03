@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useId } from 'vue'
-import { isComposing } from '@/utils/keyboard'
 import { WATCH_STATUSES, type WatchlistEntry, type WatchStatus } from '@/utils/watchlist'
 import AppSelect from '@/components/ui/AppSelect.vue'
 
@@ -19,10 +18,6 @@ const emit = defineEmits<{ move: [status: WatchStatus] }>()
 
 const stateOptions = WATCH_STATUSES.map((definition) => ({ label: definition.short, value: definition.status }))
 const suggestionsId = useId()
-
-function onEnter(event: KeyboardEvent) {
-  if (!isComposing(event)) (event.target as HTMLInputElement).blur()
-}
 </script>
 
 <template>
@@ -44,7 +39,7 @@ function onEnter(event: KeyboardEvent) {
         placeholder="Add where you watch it"
         aria-label="Where I watch it"
         class="h-11 min-w-0 flex-1 truncate bg-transparent text-zinc-100 placeholder-zinc-500 focus:outline-none"
-        @keydown.enter="onEnter"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
       />
       <datalist :id="suggestionsId">
         <option v-for="service in serviceSuggestions" :key="service" :value="service" />

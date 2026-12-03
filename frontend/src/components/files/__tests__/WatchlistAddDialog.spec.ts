@@ -163,9 +163,6 @@ describe('WatchlistAddDialog with a lookup', () => {
     expect(active().getAttribute('aria-selected')).toBe('true')
     await press('ArrowDown')
     await press('ArrowDown')
-    // The Enter that picks a word while Japanese is typed adds nothing.
-    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))
-    expect(added).toEqual([])
     pressEnter(title)
     expect(added.map((entry) => entry.title)).toEqual(['Show Two'])
   })

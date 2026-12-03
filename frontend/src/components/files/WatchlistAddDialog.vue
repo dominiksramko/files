@@ -3,7 +3,6 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import type { TitleMatch } from '@/types'
 import { MIN_QUERY_LENGTH, useTitleSearch } from '@/composables/useTitleLookup'
 import { dialogInputClass } from '@/utils/fieldClasses'
-import { isComposing } from '@/utils/keyboard'
 import {
   entryFromMatch,
   isYear,
@@ -73,9 +72,7 @@ function moveHighlight(step: number) {
   nextTick(() => document.getElementById(matchId(highlighted.value))?.scrollIntoView?.({ block: 'nearest' }))
 }
 
-function onEnter(event: KeyboardEvent) {
-  if (isComposing(event)) return
-  event.preventDefault()
+function addHighlighted() {
   const found = matches.value[highlighted.value]
   if (found) addMatch(found)
   // Nothing was found (or there is no lookup): Enter adds what was typed.
@@ -134,7 +131,7 @@ const WHOLE_YEAR = 'Enter a full year, like 1999, or leave it empty.'
           autocomplete="off"
           :placeholder="lookupAvailable ? 'Search movies, series, anime…' : 'Title'"
           :class="dialogInputClass"
-          @keydown.enter="onEnter"
+          @keydown.enter.prevent="addHighlighted"
           @keydown.down.prevent="moveHighlight(1)"
           @keydown.up.prevent="moveHighlight(-1)"
         />

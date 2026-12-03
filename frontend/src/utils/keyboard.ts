@@ -15,10 +15,15 @@ export function isSelect(target: EventTarget | null): boolean {
   return target instanceof HTMLButtonElement && target.getAttribute('role') === 'combobox'
 }
 
-// Whether a key belongs to the word being put together (Japanese, Chinese, …):
-// its Enter picks the word and sends nothing. 229: Safari's last key of it.
-export function isComposing(event: KeyboardEvent): boolean {
-  return event.isComposing || event.keyCode === 229
+// While Japanese, Chinese or the like is typed, Enter picks the word being put
+// together and does nothing else. The browser still sends it as a key, to every
+// field that saves or adds something on Enter: keeps it from all of them.
+// (229 as the key's code is how Safari marks the last key of such a word.)
+export function ignoreEnterThatPicksAWord() {
+  window.addEventListener('keydown', (event) => {
+    const picksAWord = event.key === 'Enter' && (event.isComposing || event.keyCode === 229)
+    if (picksAWord && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) event.stopImmediatePropagation()
+  }, true)
 }
 
 // Whether a dialog is open: it owns the keyboard, so page-wide and preview

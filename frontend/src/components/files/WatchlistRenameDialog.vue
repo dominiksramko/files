@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { dialogInputClass, dialogLabelClass, invalidFieldClass } from '@/utils/fieldClasses'
-import { isComposing } from '@/utils/keyboard'
 import { isYear, nameTyped, sameTitle, statusDefinition, type WatchlistEntry } from '@/utils/watchlist'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
@@ -44,18 +43,12 @@ function save() {
   Object.assign(entry.value, named.value)
   emit('close')
 }
-
-function onEnter(event: KeyboardEvent) {
-  if (isComposing(event)) return
-  event.preventDefault()
-  save()
-}
 </script>
 
 <template>
   <AppDialog :open="open" width="w-[22rem] max-w-[calc(100vw-2rem)]" @close="emit('close')">
     <h3 class="text-sm font-semibold text-zinc-100 mb-3">Rename</h3>
-    <div @keydown.enter="onEnter">
+    <div @keydown.enter.prevent="save">
       <label class="mb-3 block">
         <span :class="dialogLabelClass">Title</span>
         <input v-model="typed.title" type="text" autofocus autocapitalize="sentences" enterkeyhint="done" :class="dialogInputClass" />

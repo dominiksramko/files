@@ -340,15 +340,6 @@ describe('WatchlistTitleDialogs', () => {
     expect(entry).toMatchObject({ title: 'dark', year: '2024' })
   })
 
-  it('don’t take the Enter that picks a word for saving', async () => {
-    const { entry, dialog, closes } = mountEditor(WatchlistTitleDialogs, {}, { open: 'name' })
-    const title = dialog.querySelector('input')!
-    await type(title, '千と千尋')
-    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))
-    expect(closes).toEqual([])
-    expect(entry.title).toBe('Severance')
-  })
-
   it('remove only when told to', () => {
     const { asked, dialog } = mountDialogs('remove')
     expect(dialog.textContent).toContain('Severance')
