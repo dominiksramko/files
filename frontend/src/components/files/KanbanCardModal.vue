@@ -10,8 +10,6 @@ import {
   attachmentFolder,
   attachmentImageUrl,
   makeChecklistItem,
-  labelColor,
-  normalizeLabel,
   resolveAttachment,
   type KanbanChecklistItem,
 } from '@/utils/kanban'
@@ -25,6 +23,7 @@ import AppSelect from '@/components/ui/AppSelect.vue'
 import AppSpinner from '@/components/ui/AppSpinner.vue'
 import FileIcon from '@/components/files/FileIcon.vue'
 import FilePickerModal from '@/components/files/FilePickerModal.vue'
+import LabelEditor from '@/components/files/LabelEditor.vue'
 import TodoRow from '@/components/files/TodoRow.vue'
 
 // Edits go straight back to the board through the models, so the viewer's
@@ -63,29 +62,6 @@ const { show: showToast } = useToast()
 function setDue(value: string | null) {
   due.value = value
   if (!value) dueDone.value = false
-}
-
-// ── Labels ───────────────────────────────────────────────────────────────────
-const labelDraft = ref('')
-const labelSuggestions = computed(() =>
-  props.boardLabels.filter((label) => !labels.value.some((own) => own.toLowerCase() === label.toLowerCase())),
-)
-
-function addLabel() {
-  if (!labelDraft.value.trim()) return
-  const label = normalizeLabel(labelDraft.value)
-  if (!label) {
-    showToast('Labels must start with a letter', 'error')
-    return
-  }
-  if (!labels.value.some((own) => own.toLowerCase() === label.toLowerCase())) {
-    labels.value = [...labels.value, label]
-  }
-  labelDraft.value = ''
-}
-
-function removeLabel(label: string) {
-  labels.value = labels.value.filter((own) => own !== label)
 }
 
 // ── Description ──────────────────────────────────────────────────────────────
@@ -203,31 +179,7 @@ function onMoveSelect(columnId: string | number) {
           <h4 class="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-400">
             <AppIcon name="tag" class="size-3.5" /> Labels
           </h4>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span
-              v-for="label in labels"
-              :key="label"
-              class="flex items-center gap-1 rounded py-0.5 pl-2 pr-1 text-xs font-medium"
-              :class="labelColor(label)"
-            >
-              {{ label }}
-              <button type="button" class="rounded opacity-70 hover:opacity-100" :title="`Remove ${label}`" @click="removeLabel(label)">
-                <AppIcon name="x" class="size-3" />
-              </button>
-            </span>
-            <input
-              v-model="labelDraft"
-              type="text"
-              list="kanban-label-suggestions"
-              placeholder="Add label"
-              class="w-28 rounded-lg border border-transparent bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 placeholder-zinc-500 transition-colors focus:border-zinc-600 focus:outline-none"
-              @keydown.enter.prevent="addLabel"
-              @change="addLabel"
-            />
-            <datalist id="kanban-label-suggestions">
-              <option v-for="label in labelSuggestions" :key="label" :value="label" />
-            </datalist>
-          </div>
+          <LabelEditor v-model="labels" :suggestions="boardLabels" />
         </div>
 
         <!-- Due date -->

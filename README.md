@@ -31,8 +31,9 @@ More screenshots in the [`screenshots/`](screenshots/) folder.
 - **Text / Code** — plain text, Markdown, JSON, XML, HTML, CSS, JS, and more
 - **Todo lists** — `.todo` files open in a checklist editor
 - **Kanban boards** — `.kanban` files open as a drag-and-drop board (see below)
+- **Watchlists** — `.watchlist` files track what you're watching, want to watch and have watched (see below)
 
-Text files, todo lists and boards can be edited by several people (or devices) at once: open editors pick up changes saved elsewhere within a second, and edits made at the same time are merged line by line. On boards and lists, if two people change the same item at once, the later save wins for that item. In text files, lines changed on both sides are kept between conflict markers for you to resolve before saving.
+Text files, todo lists, boards and watchlists can be edited by several people (or devices) at once: open editors pick up changes saved elsewhere within a second, and edits made at the same time are merged: line by line, in a watchlist title by title. On boards, lists and watchlists, if two people change the same item at once, the later save wins for that item. In text files, lines changed on both sides are kept between conflict markers for you to resolve before saving.
 - **Office** — DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, ODP (rendered via Microsoft Office Online — requires the server to be publicly reachable)
 - **Archives** — browse contents of ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, RAR, 7Z without extracting
 
@@ -69,6 +70,32 @@ Boards are stored as plain Markdown, so they stay readable and editable in any t
 ```
 
 `## ` starts a column and `- ` starts a card. Trailing `#labels` (must start with a letter) and an `@YYYY-MM-DD` due date sit on the card's line, with `@done` once the due date is marked done. Indented lines belong to the card: `- [ ]` / `- [x]` are checklist items, `@file <path>` attaches a file (the path relative to the board's folder, or from your home folder when it starts with `/`), everything else is its description.
+
+### Watchlists
+Each `.watchlist` file is a list of things to watch — movies, series, anime, anything. Titles are grouped by state: **Watching**, **Waiting for new episodes**, **Want to watch**, **Completed** and **Dropped**, each on its own tab — along the bottom on a phone, down the side on a wider screen — as a grid of covers from A to Z ("The Wire" under W), the ones you pin first. The button on a cover marks the next episode watched, or a movie seen; anywhere else on it opens the details. A right click (or holding it, on a phone) has the rest: moving it to another tab, pinning, renaming, removing. A title that thereby belongs on another tab stays where it is until you leave the tab. One you completed before its end can be picked up where you stopped. A title counts by season, straight through its episodes, or not at all (a movie); where you are is changed with season and episode steppers, from the ⋯ menu in its details, which also pins a title, removes it, and renames one you typed by hand. A title also has its genres (each tab can be filtered by those its titles have), where you watch it, and notes. Titles you've put aside — waiting for new episodes, or completed — say so when there is more to watch: "New episodes" once they're out, or the day they start ("S3 from Jan 17"), and come first on their tab, which has a dot when there is something to watch. One you're watching and have caught up with says when its next episode airs. Opening a title shows a wide picture of it; right under it, its state and where you watch it ("Watching | on Apple TV") and the next step — the next episode watched or, once there is none and for a movie, completed — then where you are and your notes. Changes auto-save.
+
+With a free [TMDB](https://www.themoviedb.org/) API key (`TMDB_API_KEY`), adding a title searches TMDB and fills in its year, genres, episode counts, poster and a wide picture. Those stay TMDB's to keep: whenever you open a title added this way — and, for titles you're watching or have put aside, whenever you open the list — they are brought up to date: a new season's episodes appear, a picture TMDB replaced is replaced, one it removed is dropped. Its details also link to its TMDB page (with the score there), its IMDb page and its trailer. Without a key, titles are typed by hand: you choose how they count and give their episodes per season yourself (or change the season by hand when one ends), and they have no pictures or news. *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+
+Watchlists are stored as plain text, so they stay readable and editable in any text editor:
+
+```markdown
+## Watching
+- Severance (2022)
+  genres: Drama, Mystery
+  where: Apple TV+
+  progress: S2 E5
+  episodes: 9, 10
+  pinned: yes
+  link: https://www.themoviedb.org/tv/95396
+  poster: https://image.tmdb.org/t/p/w342/poster.jpg
+  backdrop: https://image.tmdb.org/t/p/w780/wide.jpg
+  Rewatching before season 3.
+
+## Want to watch
+- Dune: Part Two (2024)
+```
+
+`## ` starts a state and `- ` starts a title, with its year in brackets. Indented `key: value` lines are its details: `genres` (names, separated by commas), `where` (the service you watch it on), `progress` (the last episode seen: `S2 E5` for a title counted by season, `E137` for one counted straight through; `S1 E0` / `E0` when none has been seen yet; a title without this line counts nothing — a movie), `episodes` (how many each season has), `pinned` (`yes` to show it before the others), `stopped` (where you were when you completed it before its end), `link` (its page on TMDB, which is how the lookup knows it; any other address is kept, but used for nothing), `poster` (the address of its cover) and `backdrop` (the address of a wide picture, shown across the top of its details). Any other indented line is a note, and so is everything after a blank line, also when it looks like a detail. Titles under a heading that isn't one of the five states are listed under **Want to watch**, with the heading's words in their notes. For a title whose `link` is its TMDB page, `genres`, `episodes`, `poster` and `backdrop` are kept as TMDB has them; for any other title they are only what the file says.
 
 ### Disk Usage
 Find out what takes the space in a folder: open **Details** on it and choose **Disk usage**. It opens over the file browser (close it with ×, Escape or a click outside, and you're back where you were). The folder is scanned once (with live progress), then shown largest first, each item with a bar for its share, next to a treemap where each item's area matches its size. Click into folders to dig deeper, or open the **Largest files** tab for the biggest files anywhere in the scan. Sizes are the space taken on disk, as `du` measures it: a file with several hard links is counted once. That's often more than the files' size, since each file takes whole disk blocks (4 KB each, usually); **Details** shows both, as **Size** and **On disk**. Select items to delete them for good, or jump to one in the file browser. Symbolic links aren't followed. The scan is kept for 30 minutes after it was last looked at; **Rescan** measures again.
@@ -190,6 +217,7 @@ The port is published on `127.0.0.1` only, so nothing outside the machine reache
 | `ADMIN_USERNAME` | `admin` | Initial admin username (first run only). |
 | `ADMIN_PASSWORD` | *(random)* | Initial admin password (first run only). Printed to logs if unset. |
 | `ADMIN_PATH` | `USERS_ROOT/<ADMIN_USERNAME>` | Initial admin root directory (first run only; created if missing). Can be changed later. |
+| `TMDB_API_KEY` | *(none)* | Optional. Lets [watchlists](#watchlists) look titles up on TMDB. Free: create an account at themoviedb.org, then Settings → API; either the "API Key" or the "API Read Access Token" works. The key stays on the server. |
 | `BIND_ADDRESS` | `127.0.0.1` | Where docker compose publishes the port (see [Reaching the app](#reaching-the-app)). |
 | `TRUSTED_PROXIES` | private networks | Comma-separated addresses or ranges of reverse proxies whose `X-Forwarded-For` is believed for the client's address. Defaults to loopback and private networks (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), where a proxy normally sits; `none` trusts no proxy. |
 | `PUID` / `PGID` | `1000` | User and group the server runs as (never root). Must be able to read and write your mounted folders. On startup the app's own data (database, caches) is handed to them; mounted folders are never changed. |

@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { FileEntry } from '@/types'
 import { files as filesApi } from '@/utils/api'
-import { catIconName, customViewName, fileCategory, isKanbanFile, isOfficeFile, isTextFile, isTodoFile } from '@/utils/formatters'
+import { catIconName, customViewName, fileCategory, isKanbanFile, isOfficeFile, isTextFile, isTodoFile, isWatchlistFile } from '@/utils/formatters'
 import AudioPlayer  from '@/components/files/AudioPlayer.vue'
 import FileFallback from '@/components/files/FileFallback.vue'
 import ImageViewer  from '@/components/files/ImageViewer.vue'
@@ -12,9 +12,10 @@ import PdfViewer    from '@/components/files/PdfViewer.vue'
 import TextViewer   from '@/components/files/TextViewer.vue'
 import TodoViewer   from '@/components/files/TodoViewer.vue'
 import VideoPlayer  from '@/components/files/VideoPlayer.vue'
+import WatchlistViewer from '@/components/files/WatchlistViewer.vue'
 import AppIcon      from '@/components/ui/AppIcon.vue'
 import { slideStart, translateXOf } from '@/utils/carousel'
-import { isModalOpen, isTypingTarget } from '@/utils/keyboard'
+import { isModalOpen, isSelect, isTypingTarget } from '@/utils/keyboard'
 
 const props = defineProps<{
   entry: FileEntry | null
@@ -59,6 +60,7 @@ function chooseViewer(entry: FileEntry, active: boolean) {
   if (mime === 'application/pdf') return PdfViewer
   if (isTodoFile(entry.name)) return TodoViewer
   if (isKanbanFile(entry.name)) return KanbanViewer
+  if (isWatchlistFile(entry.name)) return WatchlistViewer
   if (isTextFile(mime, entry.name)) return TextViewer
   if (isOfficeFile(mime, entry.name)) return OfficeViewer
   return FileFallback
@@ -68,7 +70,7 @@ function extraProps(entry: FileEntry, active: boolean): Record<string, unknown> 
   const viewer = viewerFor(entry, active)
   const result: Record<string, unknown> = {}
   if (viewer === VideoPlayer || viewer === ImageViewer) result.active = active
-  if (viewer === TodoViewer || viewer === KanbanViewer) result.active = active
+  if (viewer === TodoViewer || viewer === KanbanViewer || viewer === WatchlistViewer) result.active = active
   if (viewer === TextViewer && active) result.initialEdit = props.textEditMode
   return result
 }
@@ -246,7 +248,7 @@ function onKey(e: KeyboardEvent) {
   if (!props.entry) return
   // Already handled by something over the preview (Escape closing a menu).
   if (e.defaultPrevented) return
-  if (isTypingTarget(e.target)) return
+  if (isTypingTarget(e.target) && !(e.key === 'Escape' && isSelect(e.target))) return
   // A dialog opened over the preview (delete, rename, a kanban card) owns the keyboard.
   if (isModalOpen()) return
   if (e.key === 'Escape') { emit('close'); return }

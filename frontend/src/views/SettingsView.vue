@@ -7,6 +7,7 @@ import AppSpinner from '@/components/ui/AppSpinner.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import AppAccordion from '@/components/ui/AppAccordion.vue'
 import AppAccordionItem from '@/components/ui/AppAccordionItem.vue'
+import TitleLookupCredits from '@/components/files/TitleLookupCredits.vue'
 import { useToast } from '@/composables/useToast'
 import type { SubtitlePrefs } from '@/types'
 
@@ -233,6 +234,8 @@ async function changePassword() {
             <p class="text-xs text-zinc-500 font-medium">Version</p>
             <p class="text-xs text-zinc-500 font-mono">{{ appVersion }}</p>
           </div>
+          <!-- Credits for the title lookup, on servers that have one -->
+          <TitleLookupCredits class="pt-2 border-t border-zinc-800" />
         </div>
       </div>
 

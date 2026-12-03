@@ -43,6 +43,54 @@ describe('AppModal', () => {
     expect(card.querySelector('button[aria-label="Close"]')).not.toBeNull()
   })
 
+  it('shows a hero across the top in place of the header, with the close button over it', () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const closes: number[] = []
+    const app = createApp({
+      render: () => h(AppModal, { title: 'Severance', onClose: () => closes.push(1) }, {
+        hero: () => h('img', { id: 'art', alt: '' }),
+        corner: () => h('button', { id: 'more' }, 'More'),
+        default: () => h('p', { id: 'details' }, 'Details'),
+      }),
+    })
+    app.mount(root)
+    cleanups.push(() => { app.unmount(); root.remove() })
+    const card = document.querySelector<HTMLElement>('[role="dialog"]')!
+
+    // No header bar and no heading: the title only names the modal.
+    expect(card.querySelector('h2')).toBeNull()
+    expect(card.getAttribute('aria-label')).toBe('Severance')
+    expect(card.hasAttribute('aria-labelledby')).toBe(false)
+
+    // What's in the other corner stays there too: it isn't in what scrolls.
+    expect(card.querySelector('#more')!.closest('.overflow-y-auto')).toBeNull()
+    expect(card.querySelector('#more')!.parentElement!.className).toContain('right-3')
+    // The hero scrolls with the content, flush with the top; the content keeps its padding.
+    const scrolled = card.querySelector('#art')!.parentElement!
+    expect(scrolled.className).toContain('overflow-y-auto')
+    expect(scrolled.className).not.toMatch(/\bp-5\b/)
+    expect(scrolled.contains(card.querySelector('#details'))).toBe(true)
+    expect(card.querySelector('#details')!.parentElement!.className).toContain('px-5')
+
+    // Stacked in a column with the content keeping its height: a hero that may shrink does so before anything scrolls.
+    expect(scrolled.classList).toContain('flex-col')
+    expect(card.querySelector('#details')!.parentElement!.classList).toContain('shrink-0')
+    // … and the modal may take the window's whole height, less its margin, before the hero has to.
+    expect(card.classList).toContain('sm:max-h-[calc(100dvh-2rem)]')
+
+    // One close button, outside what scrolls, so it stays in reach.
+    const closeButtons = card.querySelectorAll<HTMLButtonElement>('button[aria-label="Close"]')
+    expect(closeButtons).toHaveLength(1)
+    expect(scrolled.contains(closeButtons[0]!)).toBe(false)
+    closeButtons[0]!.click()
+    expect(closes).toHaveLength(1)
+
+    // A modal without a hero keeps the usual height.
+    cleanups.splice(0).forEach((cleanup) => cleanup())
+    expect(mountModal().classList).toContain('sm:max-h-[90vh]')
+  })
+
   it('fills the screen on phones', () => {
     const card = mountModal('lg')
     expect(card.classList).toContain('h-dvh')

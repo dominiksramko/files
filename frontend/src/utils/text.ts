@@ -12,5 +12,5 @@ export function normalizeLineBreaks(text: string): string {
 // Joins text onto one line, for things a file keeps on a single line (a title,
 // a task): each line break, with the spaces around it, becomes one space.
 export function singleLine(text: string): string {
-  return normalizeLineBreaks(text).replace(/\s*\n\s*/g, ' ').trim()
+  return normalizeLineBreaks(text).split('\n').map((line) => line.trim()).filter(Boolean).join(' ')
 }

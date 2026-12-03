@@ -73,7 +73,7 @@ export function useFileOps({
         action: () => { after(); actionCallbacks.openCompressDialog(paths) },
       },
       {
-        // Files with their own editor (.todo, .kanban) can still be opened as raw text
+        // Files with their own editor (.todo, .kanban, .watchlist) can still be opened as raw text
         key: 'open-as-text', label: 'Open as text', icon: 'code',
         visible: single && !!entry && customViewName(entry.name) !== null,
         action: () => { after(); actionCallbacks.openAsText(entry!) },

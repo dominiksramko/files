@@ -7,6 +7,7 @@ import { useAttachmentUploads } from '@/composables/useAttachmentUploads'
 import { useCardInUrl } from '@/composables/useCardInUrl'
 import { useEditableFile } from '@/composables/useFileContent'
 import { useFileEntries } from '@/composables/useFileEntries'
+import { collectLabels } from '@/utils/labels'
 import { parentOf } from '@/utils/paths'
 import { dragOverNearestList } from '@/utils/sortable'
 import {
@@ -45,15 +46,9 @@ const boardLoaded = ref(false)
 const cardCount = computed(() => board.value.columns.reduce((total, column) => total + column.cards.length, 0))
 
 // Every label used on the board, offered as suggestions in the card editor.
-const boardLabels = computed(() => {
-  const unique = new Map<string, string>()
-  for (const column of board.value.columns) {
-    for (const card of column.cards) {
-      for (const label of card.labels) unique.set(label.toLowerCase(), label)
-    }
-  }
-  return [...unique.values()].sort((first, second) => first.localeCompare(second))
-})
+const boardLabels = computed(() =>
+  collectLabels(board.value.columns.flatMap((column) => column.cards.map((card) => card.labels))),
+)
 
 const { loading, loadError, tooLarge, saveLabel } = useEditableFile(() => props.entry, {
   state: board,

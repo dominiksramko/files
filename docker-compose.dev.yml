@@ -24,6 +24,8 @@ services:
       ADMIN_PASSWORD: admin
       # Admin browses your real home directory, mounted at the same path as on the host
       ADMIN_PATH: ${HOME:?HOME must be set}
+      # Optional: title lookup in .watchlist files (see .env.example); read from .env
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
       # DB, thumbnails, HLS cache and user folders default to ./data → backend/data on the host
     volumes:
       - ./backend:/app/backend

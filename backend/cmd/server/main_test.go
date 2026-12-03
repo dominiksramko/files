@@ -229,3 +229,14 @@ func TestHealthChecksDatabase(t *testing.T) {
 		t.Errorf("closed database: %d, want 503", code)
 	}
 }
+
+func TestTitleLookupNeedsAKey(t *testing.T) {
+	// Without a key the handler must see no lookup at all (a nil interface,
+	// not one holding a nil client), or it would try to use it.
+	if lookup := titleLookup(""); lookup != nil {
+		t.Errorf("without a key: lookup = %#v, want nil", lookup)
+	}
+	if lookup := titleLookup("0123456789abcdef"); lookup == nil {
+		t.Error("with a key: no lookup")
+	}
+}

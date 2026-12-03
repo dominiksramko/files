@@ -959,7 +959,7 @@ func mimeByExt(ext string) string {
 	case ".7z":
 		return "application/x-7z-compressed"
 	// Text
-	case ".txt", ".todo", ".kanban":
+	case ".txt", ".todo", ".kanban", ".watchlist":
 		return "text/plain"
 	case ".md":
 		return "text/markdown"

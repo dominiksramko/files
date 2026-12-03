@@ -103,4 +103,26 @@ export type FileCategory =
   | 'text'
   | 'todo'
   | 'kanban'
+  | 'watchlist'
   | 'other'
+
+// A movie, series or anime found by the title lookup (TMDB), for .watchlist files.
+export interface TitleMatch {
+  id: number
+  media: 'tv' | 'movie' // which of TMDB's two catalogues the id belongs to
+  title: string
+  year: string // '' when not known
+  poster: string // address of its cover image; '' when it has none
+  backdrop: string // address of a wide picture of it; '' when it has none
+  overview: string
+}
+
+export interface TitleDetails extends TitleMatch {
+  link: string // its page on TMDB
+  genres: string[] // by name; "Anime" first for Japanese animation
+  episodes: number[] // episodes per season, specials left out; empty for movies
+  nextEpisode: { season: number; episode: number; date: string } | null // the next one to air, on that day (YYYY-MM-DD); null when none is announced
+  score: number // TMDB's users' score out of 10; 0 when too few gave one
+  imdb: string // address of its page on IMDb; '' when not known
+  trailer: string // address of its trailer on YouTube; '' when it has none
+}

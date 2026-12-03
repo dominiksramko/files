@@ -42,6 +42,27 @@ describe('FilePreview', () => {
     expect(closes).toHaveLength(1)
   })
 
+  it('closes on Escape also from a select in it, which takes the arrows', async () => {
+    const asked: string[] = []
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(FilePreview, { entry, nextEntry: entry, hasPrev: false, hasNext: true, index: 0, total: 2, onClose: () => asked.push('close'), onNext: () => asked.push('next') }),
+    })
+    app.mount(root)
+    cleanups.push(() => { app.unmount(); root.remove() })
+    const select = document.createElement('button')
+    select.setAttribute('role', 'combobox')
+    const field = document.createElement('input')
+    root.append(select, field)
+    const press = (target: HTMLElement, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    press(select, 'ArrowRight')
+    press(field, 'Escape') // it may be clearing or leaving the field
+    expect(asked).toEqual([])
+    press(select, 'Escape')
+    expect(asked).toEqual(['close'])
+  })
+
   // The preview over files that all show the fallback, moving between them as
   // FilesView does; shown: the open file's index, or null when closed.
   function mountOver(files: FileEntry[], shown: { value: number | null }, steps: string[]) {

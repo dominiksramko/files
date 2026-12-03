@@ -4,6 +4,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/utils/icons'
 
 export interface ContextMenuItem {
+  heading?: string // only names the items after it
   label?: string
   icon?: IconName
   danger?: boolean
@@ -29,10 +30,11 @@ function onMousedown(e: MouseEvent) {
   }
 }
 
-// Marked handled, so a preview or modal under the menu doesn't close too.
+// Escape closes the menu and nothing behind it, such as a preview or a modal.
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   event.preventDefault()
+  event.stopPropagation()
   emit('close')
 }
 
@@ -65,6 +67,7 @@ onUnmounted(() => {
   >
     <template v-for="(item, i) in items" :key="i">
       <div v-if="item.separator" class="my-1 border-t border-zinc-800" />
+      <p v-else-if="item.heading" class="px-3 pb-1 pt-1.5 text-xs text-zinc-400">{{ item.heading }}</p>
       <button
         v-else
         :class="[

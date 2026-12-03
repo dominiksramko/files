@@ -1,4 +1,4 @@
-import type { ArchiveEntry, FileEntry, LoginResponse, RenamePreset, RenamePreviewItem, SubtitlePrefs, UsageEntry, UsageListing, UsageTotals, User } from '@/types'
+import type { ArchiveEntry, FileEntry, LoginResponse, RenamePreset, RenamePreviewItem, SubtitlePrefs, TitleDetails, TitleMatch, UsageEntry, UsageListing, UsageTotals, User } from '@/types'
 
 const BASE = '/api/v1'
 
@@ -389,6 +389,20 @@ export const system = {
     request<{ total: number; free: number; used: number; pct: number }>('GET', '/system/disk'),
   version: () =>
     request<{ version: string }>('GET', '/system/version').then(data => data.version),
+}
+
+// --- Title lookup (.watchlist files) ---
+// Optional on the server (it needs a TMDB key): ask available() first.
+export const titles = {
+  available: () =>
+    request<{ available: boolean }>('GET', '/titles/status').then(data => data.available),
+
+  search: (query: string, signal?: AbortSignal) =>
+    request<{ results: TitleMatch[] }>('GET', `/titles/search${qs({ q: query })}`, undefined, signal)
+      .then(data => data.results),
+
+  details: (media: TitleMatch['media'], id: number) =>
+    request<TitleDetails>('GET', `/titles/details${qs({ media, id: String(id) })}`),
 }
 
 // --- Admin cache ---

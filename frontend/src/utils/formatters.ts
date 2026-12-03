@@ -167,20 +167,26 @@ export function isKanbanFile(name: string): boolean {
   return hasExtension(name, 'kanban')
 }
 
+export function isWatchlistFile(name: string): boolean {
+  return hasExtension(name, 'watchlist')
+}
+
 // File types that open in their own editor instead of the text viewer return
 // that view's name ("board"); null for everything else. These files can still
 // be opened as raw text from the preview header or the "Open as text" file op.
 export function customViewName(name: string): string | null {
   if (isTodoFile(name)) return 'checklist'
   if (isKanbanFile(name)) return 'board'
+  if (isWatchlistFile(name)) return 'watchlist'
   return null
 }
 
 export function fileCategory(mime: string, name: string): FileCategory {
-  // .todo / .kanban files open in their own editors — classify them ahead of the
-  // mime/extension checks so the category is correct regardless of reported mime.
+  // .todo / .kanban / .watchlist files open in their own editors — classify them ahead
+  // of the mime/extension checks so the category is correct regardless of reported mime.
   if (isTodoFile(name)) return 'todo'
   if (isKanbanFile(name)) return 'kanban'
+  if (isWatchlistFile(name)) return 'watchlist'
   if (!mime || mime === 'application/octet-stream') {
     // Fall back to extension
     const ext = name.split('.').pop()?.toLowerCase() ?? ''
@@ -234,6 +240,7 @@ export const catBg: Record<EntryCat, string> = {
   text:    'bg-zinc-800/60',
   todo:    'bg-emerald-950/60',
   kanban:  'bg-sky-950/60',
+  watchlist: 'bg-indigo-950/60',
   other:   'bg-zinc-800/60',
 }
 
@@ -248,6 +255,7 @@ export const catIconColor: Record<EntryCat, string> = {
   text:    'text-zinc-300',
   todo:    'text-emerald-400',
   kanban:  'text-sky-400',
+  watchlist: 'text-indigo-400',
   other:   'text-zinc-500',
 }
 
@@ -262,6 +270,7 @@ export const catIconName: Record<EntryCat, IconName> = {
   text:    'document',
   todo:    'listChecks',
   kanban:  'kanban',
+  watchlist: 'tv',
   other:   'document',
 }
 

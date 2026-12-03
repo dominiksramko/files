@@ -32,6 +32,8 @@ type Config struct {
 	// Size limits of the video and conversion caches, in bytes; 0 = none.
 	HLSCacheMaxBytes  int64
 	ConvCacheMaxBytes int64
+	// TMDBAPIKey lets .watchlist files look titles up on TMDB; empty = no lookup.
+	TMDBAPIKey string
 }
 
 func Load() *Config {
@@ -53,6 +55,7 @@ func Load() *Config {
 		TrustedProxies:    getListEnv("TRUSTED_PROXIES", DefaultTrustedProxies),
 		HLSCacheMaxBytes:  getSizeEnv("HLS_CACHE_MAX_GB", 20),
 		ConvCacheMaxBytes: getSizeEnv("CONV_CACHE_MAX_GB", 2),
+		TMDBAPIKey:        strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
 	}
 }
 

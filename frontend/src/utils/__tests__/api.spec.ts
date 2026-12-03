@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ConflictError, fileops, files, onSessionEnded, PasswordRequiredError, ScanNeededError, usage } from '@/utils/api'
+import { ConflictError, fileops, files, onSessionEnded, PasswordRequiredError, ScanNeededError, titles, usage } from '@/utils/api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -169,5 +169,25 @@ describe('usage', () => {
     expect(url).toBe('/api/v1/files/usage')
     expect(init.method).toBe('DELETE')
     expect(JSON.parse(init.body as string)).toEqual({ path: 'media', paths: ['media/big.bin'] })
+  })
+})
+
+describe('titles', () => {
+  it('asks the server for what it has, and takes the answer out of its wrapping', async () => {
+    const answers = [{ available: true }, { results: [{ id: 1 }] }, { id: 95396, episodes: [9, 10] }]
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(answers.shift())))
+    vi.stubGlobal('fetch', fetchMock)
+    const { signal } = new AbortController()
+    expect(await titles.available()).toBe(true)
+    expect(await titles.search('pat & mat', signal)).toEqual([{ id: 1 }])
+    expect(await titles.details('tv', 95396)).toEqual({ id: 95396, episodes: [9, 10] })
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map(([url]) => url)).toEqual(['/api/v1/titles/status', '/api/v1/titles/search?q=pat+%26+mat', '/api/v1/titles/details?media=tv&id=95396'])
+    expect(calls[1]![1].signal).toBe(signal)
+  })
+
+  it('says why a search failed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'too many lookups right now' }), { status: 503 })))
+    await expect(titles.search('dune')).rejects.toThrow('too many lookups right now')
   })
 })

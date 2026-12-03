@@ -47,3 +47,15 @@ func TestCacheSizeLimits(t *testing.T) {
 		t.Errorf("CONV_CACHE_MAX_GB default: %d, want %d", got, 2*gigabyte)
 	}
 }
+
+func TestTMDBKeyIsOptional(t *testing.T) {
+	t.Setenv("TMDB_API_KEY", "")
+	if got := Load().TMDBAPIKey; got != "" {
+		t.Errorf("unset: %q, want none", got)
+	}
+	// As pasted into .env, spaces and all.
+	t.Setenv("TMDB_API_KEY", "  0123456789abcdef \n")
+	if got := Load().TMDBAPIKey; got != "0123456789abcdef" {
+		t.Errorf("set: %q", got)
+	}
+}

@@ -1,8 +1,7 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { FileEntry } from '@/types'
+import { useLongPress } from '@/composables/useLongPress'
 import { fileCategory, setMoveDragImage } from '@/utils/formatters'
-
-const LONG_PRESS_DELAY_MS = 500
 
 interface Emit {
   (event: 'toggleSelect', path: string, shift: boolean): void
@@ -15,35 +14,23 @@ interface Emit {
 
 export function useFileInteraction(props: { selected: string[] }, emit: Emit) {
   // ── Long press (mobile context menu) ─────────────────────────────────────
-  let longPressTimer: ReturnType<typeof setTimeout> | null = null
-  let longPressFired = false
+  const longPress = useLongPress<FileEntry>((entry, x, y) => emit('contextMenu', entry, x, y))
+  const longPressTargetPath = computed(() => longPress.pressing.value?.path ?? null)
   let touchActive = false
-  const longPressTargetPath = ref<string | null>(null)
 
   function onLongPressStart(entry: FileEntry, e: TouchEvent) {
-    longPressFired = false
     touchActive = true
-    longPressTargetPath.value = entry.path
-    const touch = e.touches[0]
-    if (!touch) return
-    const { clientX, clientY } = touch
-    longPressTimer = setTimeout(() => {
-      longPressTimer = null
-      longPressFired = true
-      longPressTargetPath.value = null
-      emit('contextMenu', entry, clientX, clientY)
-    }, LONG_PRESS_DELAY_MS)
+    longPress.start(entry, e)
   }
 
   function onLongPressEnd() {
     touchActive = false
-    longPressTargetPath.value = null
-    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null }
+    longPress.end()
   }
 
   // ── Click ────────────────────────────────────────────────────────────────
   function handleClick(entry: FileEntry, e: MouseEvent) {
-    if (longPressFired) { longPressFired = false; return }
+    if (longPress.endsHold()) return
     if (props.selected.length > 0 || e.shiftKey) {
       emit('toggleSelect', entry.path, e.shiftKey)
       return

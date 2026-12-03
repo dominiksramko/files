@@ -105,4 +105,57 @@ describe('focusableIn', () => {
       <span tabindex="0" id="four">4</span>`
     expect(focusableIn(container).map((element) => element.id)).toEqual(['one', 'two', 'three', 'four'])
   })
+
+  it('gives focus back past a dialog that led to this one and is closed by now', async () => {
+    // The first dialog's button opens the second and closes the first, at once.
+    const first = ref(false)
+    const second = ref(false)
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => [
+        h('button', { id: 'opener' }, 'Open'),
+        h(TestModal, { open: first.value }, () => h('button', { id: 'next' }, 'Next')),
+        h(TestModal, { open: second.value }, () => h('button', 'Done')),
+      ],
+    })
+    app.mount(root)
+    cleanups.push(() => { app.unmount(); root.remove() })
+    const settled = async () => { await nextTick(); await nextTick() }
+    document.getElementById('opener')!.focus()
+    first.value = true
+    await settled()
+    document.getElementById('next')!.focus()
+    first.value = false
+    second.value = true
+    await settled()
+    second.value = false
+    await settled()
+    expect(focused().id).toBe('opener')
+  })
+
+  it('gives focus to what is left around an opener that is gone', async () => {
+    const open = ref(false)
+    const titles = ref(['one', 'two', 'three'])
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => [
+        h('button', { id: 'elsewhere' }, 'Elsewhere'),
+        h('ul', titles.value.map((title) => h('li', { key: title }, h('button', { id: title }, title)))),
+        h(TestModal, { open: open.value }, () => h('button', 'Remove')),
+      ],
+    })
+    app.mount(root)
+    cleanups.push(() => { app.unmount(); root.remove() })
+    document.getElementById('two')!.focus()
+    open.value = true
+    await nextTick()
+    await nextTick()
+    titles.value = ['one', 'three']
+    open.value = false
+    await nextTick()
+    await nextTick()
+    expect(focused().id).toBe('one')
+  })
 })

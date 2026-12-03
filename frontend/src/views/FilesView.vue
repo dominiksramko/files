@@ -17,6 +17,7 @@ import ArchiveContents from '@/components/archive/ArchiveContents.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import type { ContextMenuItem } from '@/components/ui/ContextMenu.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import AppSearchInput from '@/components/ui/AppSearchInput.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
 import ConflictDialog from '@/components/ui/ConflictDialog.vue'
@@ -38,6 +39,7 @@ import { usageStateFrom, withUsageState } from '@/utils/diskUsage'
 import { PREVIEW_OPENED_STATE, layerHistoryStep } from '@/utils/layerHistory'
 import { archiveStateFrom, withArchiveState } from '@/utils/archiveTree'
 import { withCardKept } from '@/utils/kanban'
+import { keepWatchTab } from '@/utils/watchlist'
 import FileBreadcrumb from '@/components/files/FileBreadcrumb.vue'
 import DiskUsageModal from '@/components/usage/DiskUsageModal.vue'
 import SecretInput from '@/components/ui/SecretInput.vue'
@@ -87,7 +89,7 @@ const searchResults = ref<FileEntry[]>([])
 const searchLoading = ref(false)
 const searchExpanded = ref(false) // mobile: search bar expanded
 const mobileSearchOpen = computed(() => searchExpanded.value || searchQuery.value.trim().length > 0)
-const mobileSearchInputRef = ref<HTMLInputElement | null>(null)
+const mobileSearchInputRef = ref<InstanceType<typeof AppSearchInput> | null>(null)
 let searchSource: EventSource | null = null
 
 function closeSearchSource() {
@@ -194,7 +196,7 @@ const visibleEntries = computed(() =>
 // ── Preview navigation ─────────────────────────────────────────────────────
 const previewFilePath    = ref<string | null>(null)
 const previewTextEditMode = ref(false)
-const previewRawText      = ref(false) // custom-view files (.todo, .kanban) shown as plain text; ?view=text
+const previewRawText      = ref(false) // custom-view files (.todo, .kanban, .watchlist) shown as plain text; ?view=text
 
 const previewableEntries = computed(() => {
   const pool = searchQuery.value ? searchResults.value : visibleEntries.value
@@ -245,7 +247,8 @@ function nextPreview() {
 
 // ── URL-synced navigation ──────────────────────────────────────────────────
 // The URL for what's shown, with the disk usage and archive modals' keys kept,
-// and the open kanban card's while the same board stays on show.
+// and the open kanban card's or a watchlist's open tab while the same file stays
+// on show.
 function routeQuery() {
   const q: Record<string, string> = {}
   if (filesStore.currentPath) q.path = filesStore.currentPath
@@ -253,7 +256,7 @@ function routeQuery() {
   if (previewEntry.value) q.preview = previewEntry.value.path
   if (previewEntry.value && previewRawText.value) q.view = 'text'
   const modals = withArchiveState(withUsageState(q, usageStateFrom(route.query)), archiveStateFrom(route.query))
-  return withCardKept(modals, route.query)
+  return keepWatchTab(withCardKept(modals, route.query), route.query)
 }
 
 async function navigate(path: string) {
@@ -594,7 +597,7 @@ async function confirmNewFolder() {
   }
 }
 
-// ── New file (text / todo / kanban) ─────────────────────────────────────────
+// ── New file (text / todo / kanban / watchlist) ─────────────────────────────
 interface NewFileConfig {
   title: string
   extension: string
@@ -605,6 +608,7 @@ const newFileTypes: (NewFileConfig & { icon: IconName })[] = [
   { title: 'New text file',    extension: 'txt',    editMode: true,  icon: 'newFile' },
   { title: 'New todo file',    extension: 'todo',   editMode: false, icon: 'listChecks' },
   { title: 'New kanban board', extension: 'kanban', editMode: false, icon: 'kanban' },
+  { title: 'New watchlist',    extension: 'watchlist', editMode: false, icon: 'tv' },
 ]
 const newFileDialog = ref(false)
 const newFileName = ref('')
@@ -901,24 +905,7 @@ onMounted(async () => {
 
         <!-- MOBILE: full-width expanded search (replaces everything) -->
         <template v-if="mobileSearchOpen">
-          <div class="relative flex-1 sm:hidden">
-            <AppIcon name="search" class="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-zinc-500 pointer-events-none" />
-            <input
-              ref="mobileSearchInputRef"
-              v-model="searchQuery"
-              type="text"
-              placeholder="Search files…"
-              class="w-full bg-zinc-800 text-zinc-100 placeholder-zinc-500 text-sm rounded-lg pl-8 pr-7 py-1.5 border border-transparent focus:outline-none focus:border-zinc-600 transition-colors"
-              @keydown.escape="clearSearch"
-            />
-            <button
-              v-if="searchQuery"
-              class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
-              @click="clearSearch"
-            >
-              <AppIcon name="x" class="size-3.5" />
-            </button>
-          </div>
+          <AppSearchInput ref="mobileSearchInputRef" v-model="searchQuery" label="Search files" placeholder="Search files…" class="flex-1 sm:hidden" @clear="clearSearch" />
           <button
             class="sm:hidden shrink-0 p-1.5 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
             title="Close search"
@@ -943,23 +930,7 @@ onMounted(async () => {
           />
 
           <!-- ── Search input — desktop only (sm+) ── -->
-          <div v-else class="relative w-full hidden sm:block">
-            <AppIcon name="search" class="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-zinc-500 pointer-events-none" />
-            <input
-              v-model="searchQuery"
-              type="text"
-              placeholder="Search files…"
-              class="w-full bg-zinc-800 text-zinc-100 placeholder-zinc-500 text-sm rounded-lg pl-8 pr-7 py-1.5 border border-transparent focus:outline-none focus:border-zinc-600 transition-colors"
-              @keydown.escape="clearSearch"
-            />
-            <button
-              v-if="searchQuery"
-              class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
-              @click="clearSearch"
-            >
-              <AppIcon name="x" class="size-3.5" />
-            </button>
-          </div>
+          <AppSearchInput v-else v-model="searchQuery" label="Search files" placeholder="Search files…" class="hidden w-full sm:block" @clear="clearSearch" />
         </div>
 
         <!-- Right: action buttons — hidden on mobile when search or fileops active -->
@@ -975,7 +946,7 @@ onMounted(async () => {
             <AppIcon name="search" class="size-4" />
           </button>
 
-          <!-- New text / todo / kanban file: desktop only -->
+          <!-- New files: desktop only -->
           <button
             v-for="fileType in newFileTypes"
             :key="fileType.extension"

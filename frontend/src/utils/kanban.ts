@@ -2,7 +2,9 @@ import type { LocationQuery } from 'vue-router'
 import type { ContextMenuItem } from '@/components/ui/ContextMenu.vue'
 import type { FileEntry } from '@/types'
 import { files as filesApi } from '@/utils/api'
+import { todayIso } from '@/utils/dates'
 import { fileCategory } from '@/utils/formatters'
+import { LABEL_PATTERN } from '@/utils/labels'
 import { adoptIds } from '@/utils/merge'
 import { nameOf, parentOf, relativePath, resolvePath } from '@/utils/paths'
 import { queryString, withKeys } from '@/utils/query'
@@ -18,11 +20,11 @@ import { normalizeLineBreaks, singleLine } from '@/utils/text'
 //     - [ ] build component
 //
 // "## " starts a column and an unindented "- " starts a card. Trailing #labels
-// and an @YYYY-MM-DD due date (with @done once it's done) are lifted off the
-// card's title line. Indented lines belong to the card: "- [ ]" / "- [x]" are
-// checklist items, "@file <path>" attaches a file (the path relative to the
-// board's folder, see resolveAttachment), anything else is the card's Markdown
-// description. Nothing in a hand-edited file is
+// (utils/labels.ts) and an @YYYY-MM-DD due date (with @done once it's done) are
+// lifted off the card's title line. Indented lines belong to the card: "- [ ]" /
+// "- [x]" are checklist items, "@file <path>" attaches a file (the path relative
+// to the board's folder, see resolveAttachment), anything else is the card's
+// Markdown description. Nothing in a hand-edited file is
 // dropped: text before the first column is kept as a preamble, and a stray
 // line inside a column becomes a card.
 
@@ -71,45 +73,7 @@ export function makeColumn(title: string): KanbanColumn {
 
 export const DEFAULT_COLUMNS = ['To do', 'Doing', 'Done']
 
-// ── Labels ───────────────────────────────────────────────────────────────────
-// A label starts with a letter, so "Fix bug #123" keeps "#123" in its title.
-const LABEL_PATTERN = String.raw`\p{L}[\p{L}\p{N}_/-]*`
-const LABEL_RE = new RegExp(`^${LABEL_PATTERN}$`, 'u')
-
-// Turns user input ("#Front end") into a valid label ("Front-end"), or null.
-export function normalizeLabel(raw: string): string | null {
-  const label = raw.trim().replace(/^#+/, '').replace(/\s+/g, '-')
-  return LABEL_RE.test(label) ? label : null
-}
-
-// Colours aren't stored in the file; each label name always hashes to the same one.
-const LABEL_COLORS = [
-  'bg-red-500/20 text-red-300',
-  'bg-orange-500/20 text-orange-300',
-  'bg-amber-500/20 text-amber-300',
-  'bg-lime-500/20 text-lime-300',
-  'bg-emerald-500/20 text-emerald-300',
-  'bg-cyan-500/20 text-cyan-300',
-  'bg-sky-500/20 text-sky-300',
-  'bg-indigo-500/20 text-indigo-300',
-  'bg-violet-500/20 text-violet-300',
-  'bg-pink-500/20 text-pink-300',
-]
-
-export function labelColor(label: string): string {
-  let hash = 0
-  for (const char of label.toLowerCase()) hash = (hash * 31 + char.codePointAt(0)!) >>> 0
-  return LABEL_COLORS[hash % LABEL_COLORS.length]!
-}
-
 // ── Due dates ────────────────────────────────────────────────────────────────
-function todayIso(): string {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${now.getFullYear()}-${month}-${day}`
-}
-
 // A due date marked done is done whenever it was, never overdue.
 export function dueStatus(due: string, done = false): 'done' | 'overdue' | 'today' | 'upcoming' {
   if (done) return 'done'

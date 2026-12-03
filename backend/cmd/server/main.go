@@ -19,6 +19,7 @@ import (
 	"files/internal/middleware"
 	"files/internal/sessions"
 	"files/internal/thumbs"
+	"files/internal/tmdb"
 
 	"github.com/gin-gonic/gin"
 )
@@ -70,6 +71,7 @@ func main() {
 	officeH := handlers.NewOfficeHandler(cfg.JWTSecret)
 	screenshotH := handlers.NewScreenshotHandler()
 	advancedRenameH := handlers.NewAdvancedRenamerHandler(db)
+	titlesH := handlers.NewTitlesHandler(titleLookup(cfg.TMDBAPIKey))
 
 	// Auth middleware (applied per group)
 	authMiddleware := middleware.Auth(sessionStore)
@@ -139,6 +141,11 @@ func main() {
 			authed.PUT("/progress", progressH.Save)
 			authed.DELETE("/progress", progressH.Delete)
 
+			// Title lookup for .watchlist files
+			authed.GET("/titles/status", titlesH.Status)
+			authed.GET("/titles/search", titlesH.Search)
+			authed.GET("/titles/details", titlesH.Details)
+
 			// Thumbnails
 			authed.GET("/thumbnails/get", thumbH.Get)
 			authed.GET("/thumbnails/preview", thumbH.Preview)
@@ -180,6 +187,16 @@ func main() {
 		log.Fatalf("server: %v", err)
 	}
 	log.Printf("stopped")
+}
+
+// titleLookup returns the lookup .watchlist files search titles with, or nil
+// (titles are typed by hand) when the server has no TMDB key.
+func titleLookup(tmdbKey string) handlers.TitleLookup {
+	if tmdbKey == "" {
+		log.Println("title lookup: off (TMDB_API_KEY not set)")
+		return nil
+	}
+	return tmdb.New(tmdbKey)
 }
 
 // shutdownTimeout is how long requests in progress (uploads, extractions)

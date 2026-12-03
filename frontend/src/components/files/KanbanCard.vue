@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dueStatus, formatDue, labelColor, type KanbanCard } from '@/utils/kanban'
+import { dueStatus, formatDue, type KanbanCard } from '@/utils/kanban'
+import { labelColor } from '@/utils/labels'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 // coverUrl: an attached image shown across the top of the card.

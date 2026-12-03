@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { isModalOpen, isTypingTarget, topModal } from '@/utils/keyboard'
+import { isComposing, isModalOpen, isSelect, isTypingTarget, topModal } from '@/utils/keyboard'
 
 describe('isTypingTarget', () => {
   it('is true for fields that take text', () => {
     for (const tag of ['input', 'textarea', 'select']) {
       expect(isTypingTarget(document.createElement(tag)), tag).toBe(true)
     }
+  })
+
+  it('is true for a select of our own', () => {
+    const select = document.createElement('button')
+    select.setAttribute('role', 'combobox')
+    expect(isTypingTarget(select)).toBe(true)
   })
 
   it('is true for rich-text fields', () => {
@@ -21,6 +27,26 @@ describe('isTypingTarget', () => {
     expect(isTypingTarget(document.createElement('button'))).toBe(false)
     expect(isTypingTarget(null)).toBe(false)
     expect(isTypingTarget(window)).toBe(false)
+  })
+})
+
+describe('isSelect', () => {
+  it('is true for a select of our own, not for a field with suggestions', () => {
+    const select = document.createElement('button')
+    const field = document.createElement('input')
+    for (const element of [select, field]) element.setAttribute('role', 'combobox')
+    expect(isSelect(select)).toBe(true)
+    expect(isSelect(field)).toBe(false)
+    expect(isSelect(document.createElement('button'))).toBe(false)
+    expect(isSelect(null)).toBe(false)
+  })
+})
+
+describe('isComposing', () => {
+  it('knows the keys of a word that is still being put together, also Safari’s last one', () => {
+    expect(isComposing(new KeyboardEvent('keydown', { key: 'Enter' }))).toBe(false)
+    expect(isComposing(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))).toBe(true)
+    expect(isComposing(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229 }))).toBe(true)
   })
 })
 
