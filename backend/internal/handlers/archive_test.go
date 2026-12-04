@@ -641,7 +641,10 @@ func TestParseUnrarList(t *testing.T) {
 		{Name: "win", IsDir: true},
 		{Name: "unix", IsDir: true},
 	}
-	got := parseUnrarList(output)
+	got, err := parseUnrarList(strings.NewReader(output))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != len(want) {
 		t.Fatalf("entries = %+v", got)
 	}
@@ -654,7 +657,10 @@ func TestParseUnrarList(t *testing.T) {
 
 func TestParse7zListMarksEncryptedFiles(t *testing.T) {
 	output := "----------\nPath = a.txt\nSize = 3\nAttributes = A -rw-r--r--\nEncrypted = +\n\nPath = sub\nSize = 0\nAttributes = D drwxr-xr-x\nEncrypted = -\n"
-	got := parse7zList(output)
+	got, err := parse7zList(strings.NewReader(output))
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []ArchiveEntry{{Name: "a.txt", Size: 3, Encrypted: true}, {Name: "sub", IsDir: true}}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("entries = %+v, want %+v", got, want)

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"syscall"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,25 +27,21 @@ func (h *SystemHandler) DiskSpace(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "your folder doesn't exist"})
 		return
 	}
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(realFolder, &stat); err != nil {
+	space, err := diskSpaceAt(realFolder)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	bsize := uint64(stat.Bsize) //nolint:unconvert // int64 on Linux, int32 on macOS
-	total := stat.Blocks * bsize
-	free := stat.Bavail * bsize
-	used := total - free
-
+	used := space.total - space.free
 	var pct float64
-	if total > 0 {
-		pct = float64(used) / float64(total) * 100
+	if space.total > 0 {
+		pct = float64(used) / float64(space.total) * 100
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"total": total,
-		"free":  free,
+		"total": space.total,
+		"free":  space.free,
 		"used":  used,
 		"pct":   pct,
 	})

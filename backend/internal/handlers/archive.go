@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/bzip2"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"files/internal/media"
 	"files/internal/userfs"
 
 	"github.com/gin-gonic/gin"
@@ -25,7 +27,7 @@ import (
 	// .tar.gz reads all of it, as the names are spread through the stream.
 	"github.com/klauspost/compress/gzip"
 	"github.com/klauspost/compress/zstd"
-	"github.com/ulikunitz/xz"
+	"github.com/xi2/xz"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -309,6 +311,69 @@ type ArchiveEntry struct {
 // password, or not with the one given.
 var errPasswordRequired = errors.New("archive is password protected")
 
+// errArchiveTooLarge: opening the archive would take too much memory.
+var errArchiveTooLarge = errors.New("this archive takes too much memory to open")
+
+// A few kilobytes can unpack to gigabytes, and running out of memory ends the
+// server. What an archive may have it keep:
+const (
+	// maxArchiveWindow: how far back its compression may refer to what came
+	// before, which is all kept. xz uses 64 MB at its strongest, zstd 128 MB.
+	maxArchiveWindow = 128 << 20
+	// maxListedEntries and maxListedNames: the list of what's in it, and the
+	// length of all names together.
+	maxListedEntries = 500_000
+	maxListedNames   = 64 << 20
+	// maxToolMessages: what a tool says when it fails.
+	maxToolMessages = 64 << 10
+)
+
+// archiveListing collects an archive's entries, as many as may be kept.
+type archiveListing struct {
+	entries   []ArchiveEntry
+	nameBytes int
+}
+
+func (listing *archiveListing) add(entry ArchiveEntry) error {
+	listing.nameBytes += len(entry.Name)
+	if len(listing.entries) >= maxListedEntries || listing.nameBytes > maxListedNames {
+		return errArchiveTooLarge
+	}
+	listing.entries = append(listing.entries, entry)
+	return nil
+}
+
+// headWriter keeps the first maxToolMessages bytes written to it.
+type headWriter struct{ bytes.Buffer }
+
+func (head *headWriter) Write(content []byte) (int, error) {
+	head.Buffer.Write(content[:min(len(content), maxToolMessages-head.Len())])
+	return len(content), nil
+}
+
+// unpackedReader reads what comes out of an archive until ctx ends: going
+// through a crafted one can take minutes, with nobody waiting for it any more.
+type unpackedReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (unpacked unpackedReader) Read(buffer []byte) (int, error) {
+	if unpacked.ctx.Err() != nil {
+		return 0, context.Cause(unpacked.ctx)
+	}
+	count, err := unpacked.reader.Read(buffer)
+	return count, unpackError(err)
+}
+
+// unpackError turns a decompressor's refusal to keep so much into errArchiveTooLarge.
+func unpackError(err error) error {
+	if errors.Is(err, xz.ErrMemlimit) || errors.Is(err, zstd.ErrWindowSizeExceeded) {
+		return errArchiveTooLarge
+	}
+	return err
+}
+
 // mentionsPassword reports whether a tool's error output is about a missing or
 // wrong password.
 func mentionsPassword(output string) bool {
@@ -317,12 +382,15 @@ func mentionsPassword(output string) bool {
 }
 
 // respondArchiveError answers a failed listing or extraction: a password
-// problem as 400 with password_required, so the app asks for one; anything
-// else with status.
+// problem as 400 with password_required, so the app asks for one; a disk that is
+// nearly full as 507; anything else with status.
 func respondArchiveError(c *gin.Context, status int, err error) {
 	if errors.Is(err, errPasswordRequired) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "password_required": true})
 		return
+	}
+	if errors.Is(err, errDiskNearlyFull) {
+		status = http.StatusInsufficientStorage
 	}
 	c.JSON(status, gin.H{"error": err.Error()})
 }
@@ -338,7 +406,6 @@ func (h *ArchiveHandler) Contents(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	password := req.Password
 	fsys, name, ok := requestFolderName(c, req.Path)
 	if !ok {
 		return
@@ -349,41 +416,33 @@ func (h *ArchiveHandler) Contents(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "archive not found"})
 		return
 	}
-
-	ext := strings.ToLower(filepath.Ext(abs))
-
-	if ext == ".zip" && password == "" {
-		entries, err := listZip(abs)
-		if err == nil {
-			c.JSON(http.StatusOK, entries)
-			return
-		}
-	}
-
-	if isTar(abs) && password == "" {
-		entries, err := listTar(abs)
-		if err == nil {
-			c.JSON(http.StatusOK, entries)
-			return
-		}
-	}
-
-	if ext == ".rar" {
-		entries, err := listUnrar(abs, password)
-		if err != nil {
-			respondArchiveError(c, http.StatusBadRequest, fmt.Errorf("cannot read archive: %w", err))
-			return
-		}
-		c.JSON(http.StatusOK, entries)
-		return
-	}
-
-	entries, err := list7z(abs, password)
+	entries, err := listArchive(c.Request.Context(), abs, req.Password)
 	if err != nil {
 		respondArchiveError(c, http.StatusBadRequest, fmt.Errorf("cannot read archive: %w", err))
 		return
 	}
 	c.JSON(http.StatusOK, entries)
+}
+
+// listArchive lists what's in the archive at path (its real location). What our
+// own ZIP and TAR readers don't understand goes to 7z.
+func listArchive(ctx context.Context, path, password string) ([]ArchiveEntry, error) {
+	var entries []ArchiveEntry
+	var err error
+	switch ext := strings.ToLower(filepath.Ext(path)); {
+	case ext == ".zip" && password == "":
+		entries, err = listZip(path)
+	case isTar(path) && password == "":
+		entries, err = listTar(ctx, path)
+	case ext == ".rar":
+		return listUnrar(ctx, path, password)
+	default:
+		return list7z(ctx, path, password)
+	}
+	if err == nil || errors.Is(err, errArchiveTooLarge) || ctx.Err() != nil {
+		return entries, err
+	}
+	return list7z(ctx, path, password)
 }
 
 // POST /api/v1/files/extract
@@ -446,7 +505,16 @@ func (h *ArchiveHandler) Extract(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	if err := extractArchive(fsys, archivePath, contents, req.Password); err != nil {
+	realContents, err := fsys.RealPath(contents)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	// Nobody knows how much comes out of it.
+	err = keepingSpaceFree(realContents, func(ctx context.Context) error {
+		return extractArchive(ctx, fsys, archivePath, contents, realContents, req.Password)
+	})
+	if err != nil {
 		respondArchiveError(c, http.StatusInternalServerError, err)
 		return
 	}
@@ -504,25 +572,20 @@ func archiveBaseName(path string) string {
 }
 
 // extractArchive extracts the archive at archivePath (its real location) into
-// the folder dest in the user's folder. Our own ZIP and TAR extraction writes
-// through fsys; 7z and unrar write to dest's real location — a fresh staging
-// folder created for them.
-func extractArchive(fsys *userfs.FS, archivePath, dest, password string) error {
+// the folder dest in the user's folder, until ctx ends. Our own ZIP and TAR
+// extraction writes through fsys; 7z and unrar write to dest's real location,
+// realDest — a fresh staging folder created for them.
+func extractArchive(ctx context.Context, fsys *userfs.FS, archivePath, dest, realDest, password string) error {
 	ext := strings.ToLower(filepath.Ext(archivePath))
 	switch {
 	case ext == ".zip" && password == "":
-		return extractZip(fsys, archivePath, dest)
+		return extractZip(ctx, fsys, archivePath, dest)
 	case isTar(archivePath) && password == "":
-		return extractTar(fsys, archivePath, dest)
+		return extractTar(ctx, fsys, archivePath, dest)
+	case ext == ".rar":
+		return extractUnrar(ctx, archivePath, realDest, password)
 	}
-	realDest, err := fsys.RealPath(dest)
-	if err != nil {
-		return err
-	}
-	if ext == ".rar" {
-		return extractUnrar(archivePath, realDest, password)
-	}
-	return extract7z(archivePath, realDest, password)
+	return extract7z(ctx, archivePath, realDest, password)
 }
 
 // createStagingFolder creates a new folder with a random name starting with
@@ -688,22 +751,24 @@ func listZip(path string) ([]ArchiveEntry, error) {
 	}
 	defer r.Close()
 
-	entries := make([]ArchiveEntry, 0, len(r.File))
+	listing := archiveListing{entries: []ArchiveEntry{}}
 	for _, f := range r.File {
-		entries = append(entries, ArchiveEntry{
+		if err := listing.add(ArchiveEntry{
 			Name:      zipEntryName(f),
 			Size:      int64(f.UncompressedSize64),
 			IsDir:     f.FileInfo().IsDir(),
 			Encrypted: zipEncrypted(f),
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
-	return entries, nil
+	return listing.entries, nil
 }
 
 // extractZip extracts the zip at archivePath into the folder dest, writing
 // only regular files and folders (a link entry is written as a plain file
 // holding its target's name).
-func extractZip(fsys *userfs.FS, archivePath, dest string) error {
+func extractZip(ctx context.Context, fsys *userfs.FS, archivePath, dest string) error {
 	r, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return err
@@ -711,6 +776,9 @@ func extractZip(fsys *userfs.FS, archivePath, dest string) error {
 	defer r.Close()
 
 	for _, f := range r.File {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		target, ok := archiveTarget(dest, zipEntryName(f))
 		if !ok {
 			continue // would land outside dest
@@ -728,10 +796,10 @@ func extractZip(fsys *userfs.FS, archivePath, dest string) error {
 			}
 			return err
 		}
-		err = writeEntry(fsys, target, rc, f.Mode())
+		err = writeEntry(fsys, target, unpackedReader{ctx, rc}, f.Mode())
 		rc.Close()
 		if err != nil {
-			if zipEncrypted(f) {
+			if zipEncrypted(f) && ctx.Err() == nil {
 				return errPasswordRequired
 			}
 			return err
@@ -752,43 +820,47 @@ func isTar(path string) bool {
 		strings.HasSuffix(lower, ".tar.zst")
 }
 
-func openTar(path string) (*tar.Reader, io.Closer, error) {
+// openTar opens the tar at path, compressed or not, to be read until ctx ends.
+func openTar(ctx context.Context, path string) (*tar.Reader, io.Closer, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, err
 	}
+	reader, closer, err := decompressed(f, strings.ToLower(path))
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return tar.NewReader(unpackedReader{ctx, reader}), closer, nil
+}
 
-	lower := strings.ToLower(path)
-	var reader io.Reader = f
-
-	if strings.HasSuffix(lower, ".gz") || strings.HasSuffix(lower, ".tgz") {
+// decompressed reads f, a file of that (lowercase) name, uncompressed; closer
+// closes f as well.
+func decompressed(f *os.File, name string) (reader io.Reader, closer io.Closer, err error) {
+	switch {
+	case strings.HasSuffix(name, ".gz"), strings.HasSuffix(name, ".tgz"):
 		gz, err := gzip.NewReader(f)
 		if err != nil {
-			f.Close()
 			return nil, nil, err
 		}
-		return tar.NewReader(gz), multiCloser{gz, f}, nil
-	}
-	switch {
-	case strings.HasSuffix(lower, ".bz2"):
-		reader = bzip2.NewReader(f)
-	case strings.HasSuffix(lower, ".xz"):
-		xzReader, err := xz.NewReader(f)
+		return gz, multiCloser{gz, f}, nil
+	case strings.HasSuffix(name, ".bz2"):
+		return bzip2.NewReader(f), f, nil
+	case strings.HasSuffix(name, ".xz"):
+		// Not the usual library (ulikunitz/xz): it keeps as much as the file says,
+		// up to 4 GB.
+		xzReader, err := xz.NewReader(f, maxArchiveWindow)
+		return xzReader, f, unpackError(err)
+	case strings.HasSuffix(name, ".zst"):
+		// In this goroutine: the decoder crashing in one of its own, on a crafted
+		// file, would take the server with it.
+		zstdReader, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxArchiveWindow))
 		if err != nil {
-			f.Close()
 			return nil, nil, err
 		}
-		reader = xzReader
-	case strings.HasSuffix(lower, ".zst"):
-		zstdReader, err := zstd.NewReader(f)
-		if err != nil {
-			f.Close()
-			return nil, nil, err
-		}
-		return tar.NewReader(zstdReader), multiCloser{zstdCloser{zstdReader}, f}, nil
+		return zstdReader, multiCloser{zstdCloser{zstdReader}, f}, nil
 	}
-
-	return tar.NewReader(reader), f, nil
+	return f, f, nil
 }
 
 // zstdCloser adapts zstd.Decoder, whose Close returns nothing, to io.Closer.
@@ -811,14 +883,14 @@ func (m multiCloser) Close() error {
 	return last
 }
 
-func listTar(path string) ([]ArchiveEntry, error) {
-	tr, closer, err := openTar(path)
+func listTar(ctx context.Context, path string) ([]ArchiveEntry, error) {
+	tr, closer, err := openTar(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer closer.Close()
 
-	var entries []ArchiveEntry
+	var listing archiveListing
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -827,19 +899,21 @@ func listTar(path string) ([]ArchiveEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, ArchiveEntry{
+		if err := listing.add(ArchiveEntry{
 			Name:  hdr.Name,
 			Size:  hdr.Size,
 			IsDir: hdr.Typeflag == tar.TypeDir,
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
-	return entries, nil
+	return listing.entries, nil
 }
 
 // extractTar extracts the tar at archivePath into the folder dest, writing
 // only regular files and folders: links and special entries are skipped.
-func extractTar(fsys *userfs.FS, archivePath, dest string) error {
-	tr, closer, err := openTar(archivePath)
+func extractTar(ctx context.Context, fsys *userfs.FS, archivePath, dest string) error {
+	tr, closer, err := openTar(ctx, archivePath)
 	if err != nil {
 		return err
 	}
@@ -874,25 +948,69 @@ func extractTar(fsys *userfs.FS, archivePath, dest string) error {
 	return nil
 }
 
+// --- Tools ---
+
+// listWithTool runs a tool that lists an archive, until ctx ends, and hands what
+// it writes to parse as it comes.
+func listWithTool(ctx context.Context, parse func(io.Reader) ([]ArchiveEntry, error), tool string, args ...string) ([]ArchiveEntry, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := media.Command(ctx, tool, args...)
+	var messages, written headWriter
+	cmd.Stderr = &messages
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("%s: %w", tool, err)
+	}
+	entries, parseErr := parse(io.TeeReader(output, &written))
+	if parseErr != nil {
+		stop()
+	}
+	io.Copy(io.Discard, output)
+	err = cmd.Wait()
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if err != nil {
+		if mentionsPassword(messages.String() + written.String()) {
+			return nil, errPasswordRequired
+		}
+		return nil, fmt.Errorf("%s: %w", tool, err)
+	}
+	return entries, nil
+}
+
+// extractWithTool runs a tool that extracts an archive, until ctx ends.
+func extractWithTool(ctx context.Context, tool string, args ...string) error {
+	cmd := media.Command(ctx, tool, args...)
+	var messages headWriter
+	cmd.Stderr = &messages
+	err := cmd.Run()
+	if err != nil && mentionsPassword(messages.String()) {
+		return errPasswordRequired
+	}
+	return err
+}
+
+// lineScanner reads a tool's output line by line; a line may hold a path as long
+// as they get.
+func lineScanner(output io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(output)
+	scanner.Buffer(nil, 1<<20)
+	return scanner
+}
+
 // --- RAR (unrar) ---
 
-func listUnrar(path, password string) ([]ArchiveEntry, error) {
+func listUnrar(ctx context.Context, path, password string) ([]ArchiveEntry, error) {
 	args := []string{"l"}
 	if password != "" {
 		args = append(args, "-p"+password)
 	}
-	args = append(args, path)
-
-	out, err := exec.Command("unrar", args...).Output()
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			if mentionsPassword(string(exitErr.Stderr) + string(out)) {
-				return nil, errPasswordRequired
-			}
-		}
-		return nil, fmt.Errorf("unrar failed: %w", err)
-	}
-	return parseUnrarList(string(out)), nil
+	return listWithTool(ctx, parseUnrarList, "unrar", append(args, path)...)
 }
 
 // parseUnrarList parses the output of "unrar l". Between the two "---"
@@ -903,9 +1021,9 @@ func listUnrar(path, password string) ([]ArchiveEntry, error) {
 //	 -rw-r--r--       1234  2023-01-01 12:00  file.txt
 //	*    ..A....       1234  2023-01-01 12:00  secret.txt
 //	    ...D...          0  2023-01-01 12:00  folder
-func parseUnrarList(output string) []ArchiveEntry {
-	var entries []ArchiveEntry
-	scanner := bufio.NewScanner(strings.NewReader(output))
+func parseUnrarList(output io.Reader) ([]ArchiveEntry, error) {
+	var listing archiveListing
+	scanner := lineScanner(output)
 	inData := false
 
 	for scanner.Scan() {
@@ -929,14 +1047,16 @@ func parseUnrarList(output string) []ArchiveEntry {
 		var size int64
 		fmt.Sscanf(fields[1], "%d", &size)
 		name := strings.Join(fields[4:], " ")
-		entries = append(entries, ArchiveEntry{
+		if err := listing.add(ArchiveEntry{
 			Name:      name,
 			Size:      size,
 			IsDir:     unrarIsDir(attrs) || strings.HasSuffix(name, "/"),
 			Encrypted: encrypted,
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
-	return entries
+	return listing.entries, nil
 }
 
 // unrarIsDir reports whether unrar's attributes are a folder's: Unix ones
@@ -948,50 +1068,26 @@ func unrarIsDir(attrs string) bool {
 	return len(attrs) == 7 && attrs[3] == 'D'
 }
 
-func extractUnrar(src, dest, password string) error {
+func extractUnrar(ctx context.Context, src, dest, password string) error {
 	args := []string{"x", "-y"}
 	if password != "" {
 		args = append(args, "-p"+password)
 	}
-	args = append(args, src, dest+string(os.PathSeparator))
-
-	var stderr bytes.Buffer
-	cmd := exec.Command("unrar", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if mentionsPassword(stderr.String()) {
-			return errPasswordRequired
-		}
-		return err
-	}
-	return nil
+	return extractWithTool(ctx, "unrar", append(args, src, dest+string(os.PathSeparator))...)
 }
 
 // --- 7z ---
 
-func list7z(path, password string) ([]ArchiveEntry, error) {
+func list7z(ctx context.Context, path, password string) ([]ArchiveEntry, error) {
 	// Always pass -p (even empty) so 7z doesn't prompt for a password on stdin,
 	// which causes it to exit 255 in non-interactive environments.
-	args := []string{"l", "-slt", "-p" + password, path}
-
-	out, err := exec.Command("7z", args...).Output()
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			if mentionsPassword(string(exitErr.Stderr)) {
-				return nil, errPasswordRequired
-			}
-		}
-		return nil, fmt.Errorf("7z not available or failed: %w", err)
-	}
-
-	return parse7zList(string(out)), nil
+	return listWithTool(ctx, parse7zList, "7z", "l", "-slt", "-p"+password, path)
 }
 
-func parse7zList(output string) []ArchiveEntry {
-	var entries []ArchiveEntry
+func parse7zList(output io.Reader) ([]ArchiveEntry, error) {
+	var listing archiveListing
 	var current ArchiveEntry
-	scanner := bufio.NewScanner(strings.NewReader(output))
+	scanner := lineScanner(output)
 	inBlock := false
 
 	for scanner.Scan() {
@@ -1004,7 +1100,9 @@ func parse7zList(output string) []ArchiveEntry {
 			continue
 		}
 		if line == "" && current.Name != "" {
-			entries = append(entries, current)
+			if err := listing.add(current); err != nil {
+				return nil, err
+			}
 			current = ArchiveEntry{}
 			continue
 		}
@@ -1024,24 +1122,14 @@ func parse7zList(output string) []ArchiveEntry {
 		}
 	}
 	if current.Name != "" {
-		entries = append(entries, current)
+		if err := listing.add(current); err != nil {
+			return nil, err
+		}
 	}
-	return entries
+	return listing.entries, nil
 }
 
-func extract7z(src, dest, password string) error {
+func extract7z(ctx context.Context, src, dest, password string) error {
 	// Always pass -p so 7z doesn't prompt for a password on stdin.
-	args := []string{"x", "-y", "-o" + dest, "-p" + password, src}
-
-	var stderr bytes.Buffer
-	cmd := exec.Command("7z", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if mentionsPassword(stderr.String()) {
-			return errPasswordRequired
-		}
-		return err
-	}
-	return nil
+	return extractWithTool(ctx, "7z", "x", "-y", "-o"+dest, "-p"+password, src)
 }
