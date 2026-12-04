@@ -421,6 +421,9 @@ func (h *ArchiveHandler) Contents(c *gin.Context) {
 		respondArchiveError(c, http.StatusBadRequest, fmt.Errorf("cannot read archive: %w", err))
 		return
 	}
+	if entries == nil {
+		entries = []ArchiveEntry{} // an empty list, not null
+	}
 	c.JSON(http.StatusOK, entries)
 }
 
@@ -751,7 +754,7 @@ func listZip(path string) ([]ArchiveEntry, error) {
 	}
 	defer r.Close()
 
-	listing := archiveListing{entries: []ArchiveEntry{}}
+	var listing archiveListing
 	for _, f := range r.File {
 		if err := listing.add(ArchiveEntry{
 			Name:      zipEntryName(f),

@@ -265,3 +265,16 @@ func TestExtractingOntoAFullDiskLeavesNothing(t *testing.T) {
 		t.Errorf("left %v %v", left, hidden)
 	}
 }
+
+func TestAnArchiveWithNothingInItIsAnEmptyList(t *testing.T) {
+	annRoot, _ := newUserFolders(t)
+	writeTestZip(t, filepath.Join(annRoot, "empty.zip"), nil)
+	writeCompressedTar(t, filepath.Join(annRoot, "empty.tar"), nil, func(out io.Writer) io.WriteCloser { return plainWriter{out} })
+	for _, archive := range []string{"empty.zip", "empty.tar"} {
+		response := serve(NewArchiveHandler().Contents, annRoot, archiveContentsRequest(t, map[string]string{"path": archive}))
+		assertStatus(t, response, http.StatusOK)
+		if got := response.Body.String(); got != "[]" {
+			t.Errorf("%s: %s", archive, got)
+		}
+	}
+}
