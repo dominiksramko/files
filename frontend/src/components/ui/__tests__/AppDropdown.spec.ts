@@ -181,10 +181,15 @@ describe('AppDropdown as a menu', () => {
     const root = document.createElement('div')
     document.body.append(root)
     const picked: string[] = []
+    let focusedAtPick: Element | null = null
+    const pick = (name: string) => {
+      picked.push(name)
+      focusedAtPick = document.activeElement
+    }
     const app = createApp({
       render: () => h(AppDropdown, { menu: true }, {
         trigger: ({ toggle }: { toggle: () => void }) => h('button', { id: 'menu-trigger', onClick: toggle }, 'More'),
-        default: () => ['First', 'Second', 'Third'].map((name) => h('button', { role: 'menuitem', onClick: () => picked.push(name) }, name)),
+        default: () => ['First', 'Second', 'Third'].map((name) => h('button', { role: 'menuitem', onClick: () => pick(name) }, name)),
       }),
     })
     app.mount(root)
@@ -199,7 +204,7 @@ describe('AppDropdown as a menu', () => {
       document.activeElement!.dispatchEvent(event)
       return event
     }
-    return { trigger, press, picked, focused: () => document.activeElement!.textContent, hasClosed: () => vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull()) }
+    return { trigger, press, picked, focusedAtPick: () => focusedAtPick, focused: () => document.activeElement!.textContent, hasClosed: () => vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull()) }
   }
 
   it('goes through its items with the arrows, Home and End', async () => {
@@ -223,5 +228,12 @@ describe('AppDropdown as a menu', () => {
       await hasClosed()
       cleanups.splice(0).forEach((cleanup) => cleanup())
     }
+  })
+
+  // A dialog the item opens remembers what had the focus, to return it there.
+  it('has given the focus back by the time the picked item does something', async () => {
+    const { trigger, focusedAtPick } = await openMenu()
+    ;(document.activeElement as HTMLElement).click()
+    expect(focusedAtPick()).toBe(trigger)
   })
 })

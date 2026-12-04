@@ -53,10 +53,15 @@ function open() {
 }
 
 function close() {
-  const focusInside = dropdownRef.value?.contains(document.activeElement) ?? false
-  if (props.menu && isOpen.value && focusInside && triggerRef.value) focusableIn(triggerRef.value)[0]?.focus({ preventScroll: true })
+  giveFocusBack()
   isOpen.value = false
   if (closeOpenMenu === close) closeOpenMenu = null
+}
+
+// From a menu to its trigger.
+function giveFocusBack() {
+  const focusInside = dropdownRef.value?.contains(document.activeElement) ?? false
+  if (props.menu && isOpen.value && focusInside && triggerRef.value) focusableIn(triggerRef.value)[0]?.focus({ preventScroll: true })
 }
 
 const modalAround = () => triggerRef.value?.closest<HTMLElement>('[aria-modal="true"]') ?? null
@@ -66,6 +71,12 @@ const items = () => (dropdownRef.value ? focusableIn(dropdownRef.value) : [])
 function toggle() {
   if (isOpen.value) close()
   else open()
+}
+
+// On a pick the focus goes back before the item does anything: a dialog it opens
+// returns the focus to what had it, and the item is gone by then.
+function handlePick(event: MouseEvent) {
+  if (dropdownRef.value?.contains(event.target as Node)) giveFocusBack()
 }
 
 function handleOutside(event: MouseEvent) {
@@ -118,6 +129,7 @@ function handleScroll(event: Event) {
 function listenWhileOpen(listening: boolean) {
   const change = listening ? window.addEventListener : window.removeEventListener
   change('mousedown', handleOutside as EventListener, true)
+  change('click', handlePick as EventListener, true)
   change('keydown', handleKey as EventListener, true)
   change('scroll', handleScroll, true)
   change('resize', close)
