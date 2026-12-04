@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import hljs from 'highlight.js/lib/common'
 import type { FileEntry } from '@/types'
 import { EditConflictError, files as filesApi, type VersionedContent } from '@/utils/api'
 import { useFileContent } from '@/composables/useFileContent'
 import { useToast } from '@/composables/useToast'
 import { isMarkdownFile } from '@/utils/formatters'
+import { highlightFile } from '@/utils/highlight'
 import { mergeText } from '@/utils/merge'
 import { queryString } from '@/utils/query'
 import { renderMarkdown } from '@/utils/markdown'
 import { lineBreakOf, withLineBreaks } from '@/utils/text'
 import { encodingLabel, encodingOptions, tellsItself, textEncodingFrom, withTextEncoding } from '@/utils/textEncoding'
-import { escapeHtml } from '@/utils/html'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import EditableFileState from '@/components/files/EditableFileState.vue'
 
@@ -159,18 +158,7 @@ const renderedMarkdown = computed(() => {
   return renderMarkdown(textContent.value, props.entry.path)
 })
 
-function highlightCode(raw: string | null): string {
-  if (!raw) return ''
-  const ext = props.entry.name.split('.').pop()?.toLowerCase() ?? ''
-  try {
-    if (ext && hljs.getLanguage(ext)) {
-      return hljs.highlight(raw, { language: ext }).value
-    }
-    return hljs.highlightAuto(raw).value
-  } catch {
-    return escapeHtml(raw)
-  }
-}
+const highlighted = computed(() => highlightFile(props.entry.name, textContent.value ?? ''))
 </script>
 
 <template>
@@ -259,7 +247,7 @@ function highlightCode(raw: string | null): string {
         <pre
           v-else-if="textContent !== null"
           class="flex-1 overflow-auto min-h-0 text-sm leading-relaxed p-6 bg-zinc-900"
-        ><code class="hljs block" v-html="highlightCode(textContent)" /></pre>
+        ><code class="hljs block" v-html="highlighted" /></pre>
       </EditableFileState>
     </div>
   </div>
