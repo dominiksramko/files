@@ -159,6 +159,19 @@ func Decode(data []byte, name string) (Text, error) {
 	return Text{Content: content, Encoding: used, Exact: ok && bytes.Equal(again, data)}, nil
 }
 
+// IsText tells a text from any other file (a program, a picture). Those have control
+// characters, most of all zeros; a text has none but those for spacing, the bell, the
+// old end-of-file mark and the escape that starts a colour in a log.
+func IsText(data []byte) bool {
+	text, err := Decode(data, "")
+	if err != nil || !text.Exact && !strings.HasPrefix(text.Encoding, UTF8) {
+		return false // the latter only starts like UTF-16
+	}
+	return !strings.ContainsFunc(text.Content, func(char rune) bool {
+		return char < 0x07 || char > 0x0D && char < 0x20 && char != 0x1A && char != 0x1B || char == 0x7F
+	})
+}
+
 // Encode writes content in the encoding called name. It never leaves anything out:
 // what the encoding has no place for is an UnsupportedError.
 func Encode(content, name string) ([]byte, error) {

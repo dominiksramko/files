@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, type Component } from 'vue'
 import type { FileEntry } from '@/types'
 import { files as filesApi } from '@/utils/api'
 import { catIconName, customViewName, fileCategory, isKanbanFile, isOfficeFile, isTextFile, isTodoFile, isWatchlistFile } from '@/utils/formatters'
@@ -11,6 +11,7 @@ import OfficeViewer from '@/components/files/OfficeViewer.vue'
 import PdfViewer    from '@/components/files/PdfViewer.vue'
 import TextViewer   from '@/components/files/TextViewer.vue'
 import TodoViewer   from '@/components/files/TodoViewer.vue'
+import UnknownFile  from '@/components/files/UnknownFile.vue'
 import VideoPlayer  from '@/components/files/VideoPlayer.vue'
 import WatchlistViewer from '@/components/files/WatchlistViewer.vue'
 import AppIcon      from '@/components/ui/AppIcon.vue'
@@ -26,7 +27,7 @@ const props = defineProps<{
   index: number
   total: number
   textEditMode?: boolean
-  rawText?: boolean // show the current file in the text viewer instead of its custom view
+  rawText?: boolean // show the current file in the text viewer, whatever its own view is
 }>()
 
 const emit = defineEmits<{
@@ -43,7 +44,7 @@ const currentViewName = computed(() => (props.entry ? customViewName(props.entry
 
 // Viewers that fetch the whole file or hand it to an outside service: only the
 // panel on screen gets one, so merely being next to the open file costs nothing.
-const activeOnlyViewers = new Set([OfficeViewer, PdfViewer])
+const activeOnlyViewers = new Set<Component>([OfficeViewer, PdfViewer])
 
 // active: whether entry is the current panel (raw mode only applies to it).
 function viewerFor(entry: FileEntry, active: boolean) {
@@ -53,7 +54,7 @@ function viewerFor(entry: FileEntry, active: boolean) {
 
 function chooseViewer(entry: FileEntry, active: boolean) {
   const mime = entry.mime
-  if (active && props.rawText && customViewName(entry.name)) return TextViewer
+  if (active && props.rawText && (customViewName(entry.name) || isUnknown(entry))) return TextViewer
   if (mime.startsWith('image/')) return ImageViewer
   if (mime.startsWith('video/')) return VideoPlayer
   if (mime.startsWith('audio/')) return AudioPlayer
@@ -63,8 +64,10 @@ function chooseViewer(entry: FileEntry, active: boolean) {
   if (isWatchlistFile(entry.name)) return WatchlistViewer
   if (isTextFile(mime, entry.name)) return TextViewer
   if (isOfficeFile(mime, entry.name)) return OfficeViewer
-  return FileFallback
+  return isUnknown(entry) ? UnknownFile : FileFallback
 }
+
+const isUnknown = (entry: FileEntry) => fileCategory(entry.mime, entry.name) === 'other'
 
 function extraProps(entry: FileEntry, active: boolean): Record<string, unknown> {
   const viewer = viewerFor(entry, active)
@@ -72,6 +75,8 @@ function extraProps(entry: FileEntry, active: boolean): Record<string, unknown> 
   if (viewer === VideoPlayer || viewer === ImageViewer) result.active = active
   if (viewer === TodoViewer || viewer === KanbanViewer || viewer === WatchlistViewer) result.active = active
   if (viewer === TextViewer && active) result.initialEdit = props.textEditMode
+  if (viewer === TextViewer) result.readOnly = isUnknown(entry)
+  if (viewer === UnknownFile) result.onViewAsText = () => emit('toggleRawText')
   return result
 }
 

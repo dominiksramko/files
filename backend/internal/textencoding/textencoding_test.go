@@ -42,6 +42,29 @@ func TestDecodeTellsTheEncoding(t *testing.T) {
 	}
 }
 
+func TestIsText(t *testing.T) {
+	for data, want := range map[string]bool{
+		"":                         true,
+		"set realmlist example":    true,
+		"a\tb\r\n\x0C\x1A":         true,
+		"\x1B[31merror\x1B[0m":     true,
+		"Andr\xE9, ve\xBEmi":       true,
+		"é é é \xFF":               true,
+		"\xFF\xFEA\x00\xE9\x00":    true,
+		"\xFF\xFEA\x00\xE9":        false,
+		"\xFF\xFEA\x00\x00\x00":    false,
+		"\x7FELF\x02\x01":          false,
+		"MZ\x90\x00\x03":           false,
+		"text, then\x00\x00 zeros": false,
+		"\x89PNG\r\n\x1A\n\x00":    false,
+		"\x01\x02":                 false,
+	} {
+		if got := IsText([]byte(data)); got != want {
+			t.Errorf("IsText(%q) = %v", data, got)
+		}
+	}
+}
+
 func TestDecodeAsAskedFor(t *testing.T) {
 	for _, want := range []struct {
 		data, name string

@@ -41,6 +41,9 @@ export class EditConflictError extends Error {
   }
 }
 
+// Asked for only if it's text, and it isn't.
+export class NotTextError extends Error {}
+
 // What a browser sends for a page that is gone; a little less than its limit of
 // 64 KB, which all such requests share.
 const KEEPALIVE_BYTES = 60_000
@@ -172,16 +175,17 @@ export const files = {
   extract: (path: string, dest?: string, password?: string, conflictMode: ConflictMode = 'error') =>
     request<{ message: string }>('POST', '/files/extract', { path, dest, password, conflict_mode: conflictMode }),
 
-  // encoding: what to read it as, when that isn't left to the server.
-  readContent: (path: string, { encoding, signal }: { encoding?: string; signal?: AbortSignal } = {}): Promise<VersionedContent> =>
-    fetch(`${BASE}/files/content${qs({ path, encoding })}`, {
+  // encoding: what to read it as, when that isn't left to the server. onlyText: throws
+  // NotTextError for a file that isn't text, whatever it's called.
+  readContent: (path: string, { encoding, onlyText, signal }: { encoding?: string; onlyText?: boolean; signal?: AbortSignal } = {}): Promise<VersionedContent> =>
+    fetch(`${BASE}/files/content${qs({ path, encoding, only_text: onlyText ? 'true' : undefined })}`, {
       cache: 'no-store',
       signal,
     }).then(async (res) => {
       noteStatus(res.status)
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }))
-        throw new Error(err.error ?? res.statusText)
+        throw res.status === 415 ? new NotTextError(err.error) : new Error(err.error ?? res.statusText)
       }
       return {
         content: await res.text(),

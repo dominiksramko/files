@@ -136,6 +136,27 @@ func TestContentInAnotherEncoding(t *testing.T) {
 	assertFileContent(t, path, "\xFF\xFE\xE9\x00")
 }
 
+func TestReadContentOnlyOfText(t *testing.T) {
+	annRoot, _ := newUserFolders(t)
+	for name, content := range map[string]string{"realmlist.wtf": "set realmlist Andr\xE9", "game.dat": "MZ\x90\x00\x03"} {
+		if err := os.WriteFile(filepath.Join(annRoot, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name, parameters string) *httptest.ResponseRecorder {
+		return serve(NewFilesHandler(nil, "").ReadContent, annRoot, withQuery(readContentRequest(name), parameters))
+	}
+	text := read("realmlist.wtf", "only_text=true")
+	assertStatus(t, text, http.StatusOK)
+	if text.Body.String() != "set realmlist André" {
+		t.Errorf("body = %q", text.Body.String())
+	}
+	// Also when someone reads it as something it isn't.
+	assertStatus(t, read("realmlist.wtf", "only_text=true&encoding=utf-16le"), http.StatusOK)
+	assertStatus(t, read("game.dat", "only_text=true"), http.StatusUnsupportedMediaType)
+	assertStatus(t, read("game.dat", ""), http.StatusOK)
+}
+
 func TestWriteContentOnCurrentVersion(t *testing.T) {
 	annRoot, _ := newUserFolders(t)
 	base := contentVersion([]byte("ann's notes"))

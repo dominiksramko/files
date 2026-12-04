@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ConflictError, fileops, files, onSessionEnded, PasswordRequiredError, ScanNeededError, titles, usage } from '@/utils/api'
+import { ConflictError, fileops, files, NotTextError, onSessionEnded, PasswordRequiredError, ScanNeededError, titles, usage } from '@/utils/api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -229,6 +229,15 @@ describe('files.readContent', () => {
     await files.readContent('a.txt')
     expect((fetchMock.mock.calls as unknown as [string][]).map(([url]) => url))
       .toEqual(['/api/v1/files/content?path=old+%26+new.txt&encoding=windows-1250', '/api/v1/files/content?path=a.txt'])
+  })
+})
+
+describe('files.readContent for a file of an unknown type', () => {
+  it('asks for it only if it’s text, and says when it isn’t', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'not a text file' }), { status: 415 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(files.readContent('game.dat', { onlyText: true })).rejects.toBeInstanceOf(NotTextError)
+    expect((fetchMock.mock.calls as unknown as [string][])[0]![0]).toBe('/api/v1/files/content?path=game.dat&only_text=true')
   })
 })
 

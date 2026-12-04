@@ -1,6 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import type { FileEntry } from '@/types'
-import { EditConflictError, files as filesApi, type VersionedContent } from '@/utils/api'
+import { EditConflictError, files as filesApi, NotTextError, type VersionedContent } from '@/utils/api'
 import { useToast } from '@/composables/useToast'
 import { debounce } from '@/utils/debounce'
 import { mergeText, type MergeResult } from '@/utils/merge'
@@ -12,16 +12,18 @@ export const FILE_CONTENT_SIZE_LIMIT = 2 * 1024 * 1024 // 2 MB
 // hands it to onLoaded. When the file's mod_time changes afterwards (reported by
 // the folder watch stream) and the change isn't one of ours (see noteWritten),
 // onChangedElsewhere runs; fetchContent gets the new content.
-// readAs: the encoding to read it in, when that isn't left to the server.
+// how: the encoding to read it in, when that isn't left to the server; onlyText: a file
+// that isn't text isn't loaded, and notText says so.
 // Pair with <EditableFileState> to render the loading/error/too-large states.
 export function useFileContent(
   entry: MaybeRefOrGetter<FileEntry>,
   onLoaded: (file: VersionedContent) => void,
   onChangedElsewhere?: () => void,
-  readAs: () => string | undefined = () => undefined,
+  how: () => { encoding?: string; onlyText?: boolean } = () => ({}),
 ) {
   const loading   = ref(false)
   const loadError = ref(false)
+  const notText   = ref(false)
   const tooLarge  = ref(false)
   let loaded = false
   let knownModTime = toValue(entry).mod_time
@@ -36,10 +38,11 @@ export function useFileContent(
     loading.value = true
     fetchController = new AbortController()
     try {
-      onLoaded(await filesApi.readContent(file.path, { encoding: readAs(), signal: fetchController.signal }))
+      onLoaded(await filesApi.readContent(file.path, { ...how(), signal: fetchController.signal }))
       loaded = true
     } catch (err) {
-      if ((err as Error).name !== 'AbortError') loadError.value = true
+      if (err instanceof NotTextError) notText.value = true
+      else if ((err as Error).name !== 'AbortError') loadError.value = true
     } finally {
       loading.value = false
     }
@@ -54,7 +57,7 @@ export function useFileContent(
   })
 
   function fetchContent(): Promise<VersionedContent> {
-    return filesApi.readContent(toValue(entry).path, { encoding: readAs() })
+    return filesApi.readContent(toValue(entry).path, { encoding: how().encoding })
   }
 
   // Records the mod_time of our own save, so its echo from the watch stream
@@ -63,7 +66,7 @@ export function useFileContent(
     knownModTime = modTime
   }
 
-  return { loading, loadError, tooLarge, fetchContent, noteWritten }
+  return { loading, loadError, tooLarge, notText, fetchContent, noteWritten }
 }
 
 // How long "Saved" is said before saveLabel is empty again.

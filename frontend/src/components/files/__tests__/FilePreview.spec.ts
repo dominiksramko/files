@@ -17,9 +17,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// A file with no viewer of its own, so the preview shows its fallback.
+// A file with no viewer, so the preview shows its fallback.
 const entry: FileEntry = {
-  name: 'data.bin', path: 'data.bin', is_dir: false, size: 3, mod_time: '2026-10-21T10:00:00Z', mime: 'application/octet-stream', has_thumb: false,
+  name: 'data.bin', path: 'data.bin', is_dir: false, size: 3, mod_time: '2026-10-21T10:00:00Z', mime: 'application/zip', has_thumb: false,
 }
 
 describe('FilePreview', () => {

@@ -15,7 +15,10 @@ import { encodingLabel, encodingOptions, tellsItself, textEncodingFrom, withText
 import AppSelect from '@/components/ui/AppSelect.vue'
 import EditableFileState from '@/components/files/EditableFileState.vue'
 
-const props = defineProps<{ entry: FileEntry; initialEdit?: boolean }>()
+// onlyIfText: for a file whose name doesn't say what it is; notText: it isn't text.
+// readOnly: it's known not to be, and shown all the same.
+const props = defineProps<{ entry: FileEntry; initialEdit?: boolean; onlyIfText?: boolean; readOnly?: boolean }>()
+const emit = defineEmits<{ notText: [] }>()
 
 const { show: showToast } = useToast()
 const route = useRoute()
@@ -41,6 +44,7 @@ const {
   loading: textLoading,
   loadError: textError,
   tooLarge: textTooLarge,
+  notText,
   fetchContent,
   noteWritten,
 } = useFileContent(
@@ -53,8 +57,9 @@ const {
     if (editing.value) changedElsewhere.value = true
     else reloadContent()
   },
-  () => chosenEncoding.value,
+  () => ({ encoding: chosenEncoding.value, onlyText: props.onlyIfText }),
 )
+watch(notText, () => emit('notText'))
 
 let reloads = 0
 async function reloadContent() {
@@ -84,7 +89,7 @@ const saveEncoding = computed(() => chosenSaveEncoding.value ?? editBase.value?.
 
 async function startEdit() {
   const file = synced.value
-  if (!file?.exact) return
+  if (!file?.exact || props.readOnly) return
   editBase.value = file
   editContent.value = withLineBreaks(file.content, '\n')
   chosenSaveEncoding.value = null
@@ -188,13 +193,14 @@ const highlighted = computed(() => highlightFile(props.entry.name, textContent.v
       <button
         v-else
         class="px-3 py-1.5 text-xs text-zinc-400 rounded-lg transition-colors enabled:hover:text-white enabled:hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed"
-        :disabled="!synced.exact"
+        :disabled="!synced.exact || readOnly"
         @click="startEdit"
       >Edit</button>
       <!-- On a phone in a line of its own -->
       <p class="order-last min-w-0 basis-full text-xs sm:order-none sm:flex-1 sm:basis-0">
         <span v-if="saveError" class="text-red-400">{{ saveError }}</span>
         <span v-else-if="editing && changedElsewhere" class="text-amber-400">Changed elsewhere — saving will merge your edits with it</span>
+        <span v-else-if="readOnly" class="text-zinc-400">This isn’t a text file, so it can’t be edited</span>
         <span v-else-if="!editing && !synced.exact" class="text-amber-400">Some of this can’t be read as {{ encodingLabel(synced.encoding) }}, so it can’t be edited. Try another encoding.</span>
       </p>
       <!-- One place for both: what it's read as and, while it's edited, saved as -->

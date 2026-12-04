@@ -303,12 +303,13 @@ func contentVersion(data []byte) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// GET /api/v1/files/content?path=&encoding=
+// GET /api/v1/files/content?path=&encoding=&only_text=
 // Returns the file's text as UTF-8, with its version in the ETag header; editors send
 // that version back as If-Match when saving. encoding: what to read it as, when it
 // isn't what it seems to be in. X-Text-Encoding says what it was read as, and
 // X-Text-Exact whether saving it in that gives the same bytes again: if not, some of
-// it can't be read and would be lost.
+// it can't be read and would be lost. only_text=true: 415 for a file that isn't text,
+// whatever it's called — for one whose name doesn't say what it is.
 func (h *FilesHandler) ReadContent(c *gin.Context) {
 	fsys, name, ok := requestFolderName(c, c.Query("path"))
 	if !ok {
@@ -336,6 +337,10 @@ func (h *FilesHandler) ReadContent(c *gin.Context) {
 	data, err := fsys.ReadFile(name)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if c.Query("only_text") == "true" && !textencoding.IsText(data) {
+		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "not a text file"})
 		return
 	}
 	text, err := textencoding.Decode(data, c.Query("encoding"))
