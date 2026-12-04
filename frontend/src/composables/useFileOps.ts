@@ -30,7 +30,7 @@ export function useFileOps({
   selectedPaths: Ref<string[]>
   visibleEntries: ComputedRef<FileEntry[]>
   searchResults: Ref<FileEntry[]>
-  downloading: ComputedRef<boolean>
+  downloading: Readonly<Ref<boolean>>
   currentPath: ComputedRef<string>
   showToast: (msg: string, type: 'success' | 'error' | 'info') => void
   actionCallbacks: FileOpsActionCallbacks

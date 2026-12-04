@@ -1,4 +1,5 @@
-import type { ArchiveEntry, FileEntry, LoginResponse, RenamePreset, RenamePreviewItem, SubtitlePrefs, TitleDetails, TitleMatch, UsageEntry, UsageListing, UsageTotals, User } from '@/types'
+import type { ArchiveEntry, FileEntry, LoginResponse, RenamePreset, RenamePreviewItem, SubtitlePrefs, TitleDetails, TitleMatch, UsageEntry, UsageListing, UsageTotals, User, ZipCheck } from '@/types'
+import { downloadByPost } from '@/utils/browserDownload'
 
 const BASE = '/api/v1'
 
@@ -277,21 +278,12 @@ export interface UploadResult {
 export const fileops = {
   delete: (paths: string[]) => request<{ message: string }>('DELETE', '/files', { paths }),
 
-  downloadZip: async (paths: string[]): Promise<Blob> => {
-    const res = await fetch(`${BASE}/files/download-zip`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ paths }),
-    })
-    noteStatus(res.status)
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }))
-      throw new Error(err.error ?? res.statusText)
-    }
-    return res.blob()
-  },
+  checkZip: (paths: string[]) => request<ZipCheck>('POST', '/files/download-zip/check', { paths }),
+
+  // The browser takes it from here. JSON in one field: a form would change the line
+  // breaks a file's name can have.
+  downloadZip: (paths: string[], leaveOutUnreadable: boolean, onRefused: (message: string) => void) =>
+    downloadByPost(`${BASE}/files/download-zip`, { request: JSON.stringify({ paths, leave_out_unreadable: leaveOutUnreadable }) }, onRefused),
 
   copy: (paths: string[], dest: string, conflictMode: ConflictMode = 'error') =>
     request<{ message: string }>('POST', '/files/copy', { paths, dest, conflict_mode: conflictMode }),

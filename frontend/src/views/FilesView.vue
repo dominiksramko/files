@@ -7,6 +7,7 @@ import { fileCategory, formatSize } from '@/utils/formatters'
 import type { IconName } from '@/utils/icons'
 import { files as filesApi, folders as foldersApi, fileops, type ConflictMode } from '@/utils/api'
 import FileDetailsModal from '@/components/files/FileDetailsModal.vue'
+import IncompleteDownloadDialog from '@/components/files/IncompleteDownloadDialog.vue'
 import { useToast } from '@/composables/useToast'
 import FileList from '@/components/files/FileList.vue'
 import FileGrid from '@/components/files/FileGrid.vue'
@@ -32,6 +33,7 @@ import { isTypingTarget } from '@/utils/keyboard'
 import { droppedFiles, leftOutFoldersMessage } from '@/utils/drop'
 import { useJobSelection } from '@/composables/useJobSelection'
 import { useFileOps } from '@/composables/useFileOps'
+import { useZipDownload } from '@/composables/useZipDownload'
 import { useHeaderCenter } from '@/composables/useHeaderCenter'
 import { debounce } from '@/utils/debounce'
 import { nameOf, parentOf } from '@/utils/paths'
@@ -371,16 +373,22 @@ function refresh() {
   filesStore.refresh()
 }
 
-// ── Background jobs (upload progress, zip download) ────────────────────────
+// ── Background jobs (upload progress, compress) ────────────────────────────
 interface UploadJob   { kind: 'upload';   id: number; count: number; pct: number; loaded: number; total: number; startedAt: number; abort: () => void }
-interface ZipJob      { kind: 'zip';      id: number }
 interface CompressJob { kind: 'compress'; id: number; name: string }
-type BgJob = UploadJob | ZipJob | CompressJob
+type BgJob = UploadJob | CompressJob
 
 const bgJobs = ref<BgJob[]>([])
 let nextJobId = 0
 
-const downloading = computed(() => bgJobs.value.some(j => j.kind === 'zip'))
+const {
+  isBusy: preparingZip,
+  isSlow: zipCheckIsSlow,
+  isAsking: askingAboutZip,
+  question: zipQuestion,
+  answer: answerAboutZip,
+  downloadZip,
+} = useZipDownload()
 
 // ── File ops (single source of truth for all selection-based operations) ────
 const {
@@ -395,7 +403,7 @@ const {
   selectedPaths,
   visibleEntries,
   searchResults,
-  downloading,
+  downloading: preparingZip,
   currentPath: computed(() => filesStore.currentPath),
   showToast,
   actionCallbacks: {
@@ -429,23 +437,10 @@ async function downloadPaths(paths: string[]) {
   }
   const id = nextJobId++
   trackJob(id)
-  bgJobs.value.push({ kind: 'zip', id })
   try {
-    const blob = await fileops.downloadZip(paths)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    const pool = [...visibleEntries.value, ...searchResults.value]
-    const single = paths.length === 1 ? pool.find((e) => e.path === paths[0]) : null
-    const folderName = filesStore.currentPath.split('/').filter(Boolean).pop() ?? 'download'
-    a.download = single ? `${single.name}.zip` : `${folderName}.zip`
-    a.click()
-    URL.revokeObjectURL(url)
-    clearSelectionAfterJob(id)
+    if (await downloadZip(paths, (message) => showToast(message, 'error'))) clearSelectionAfterJob(id)
   } catch (err) {
     showToast((err as Error).message, 'error')
-  } finally {
-    bgJobs.value = bgJobs.value.filter(j => j.id !== id)
   }
 }
 
@@ -1191,6 +1186,7 @@ onMounted(async () => {
     </AppDialog>
 
     <ConflictDialog />
+    <IncompleteDownloadDialog :open="askingAboutZip" :check="zipQuestion" :folder="filesStore.currentPath" @answer="answerAboutZip" />
 
     <AdvancedRenamer
       v-if="advancedRenamerOpen"
@@ -1241,23 +1237,21 @@ onMounted(async () => {
     <!-- Extract password dialog -->
     <PasswordDialog :prompt="extractPasswordPrompt" action="Extract" busy-label="Extracting…" />
 
-    <!-- Background jobs card (upload progress + zip download) -->
+    <!-- Background jobs card (upload progress, compressing, a download being checked) -->
     <Transition name="slide-up">
       <div
-        v-if="bgJobs.length > 0"
+        v-if="bgJobs.length > 0 || zipCheckIsSlow"
         class="fixed bottom-6 right-6 z-[9998] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-4 w-72 space-y-3"
       >
+        <div v-if="zipCheckIsSlow" class="flex items-center gap-3">
+          <AppIcon name="download" class="size-4 text-blue-400 shrink-0 animate-pulse" />
+          <span class="text-sm font-medium text-zinc-100">Preparing the download…</span>
+        </div>
         <template v-for="(job, i) in bgJobs" :key="job.id">
-          <div v-if="i > 0" class="border-t border-zinc-800" />
-
-          <!-- Zip download -->
-          <div v-if="job.kind === 'zip'" class="flex items-center gap-3">
-            <AppIcon name="archive" class="size-4 text-blue-400 shrink-0 animate-pulse" />
-            <span class="text-sm font-medium text-zinc-100">Zipping files…</span>
-          </div>
+          <div v-if="i > 0 || zipCheckIsSlow" class="border-t border-zinc-800" />
 
           <!-- Compress -->
-          <div v-else-if="job.kind === 'compress'" class="flex items-center gap-3">
+          <div v-if="job.kind === 'compress'" class="flex items-center gap-3">
             <AppIcon name="archive" class="size-4 text-blue-400 shrink-0 animate-pulse" />
             <span class="text-sm font-medium text-zinc-100 truncate">Creating {{ job.name }}…</span>
           </div>

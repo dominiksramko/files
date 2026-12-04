@@ -18,7 +18,7 @@ More screenshots in the [`screenshots/`](screenshots/) folder.
 - Create folders and new text files
 - Rename, move, copy, delete — single or batch
 - Upload files with drag-and-drop or file picker
-- Download files or bulk-download as ZIP
+- Download files or bulk-download as ZIP; it says beforehand if the server can't read some of it
 - Real-time file system watching (directory updates without refresh)
 - Search within the current directory
 

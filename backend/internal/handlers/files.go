@@ -492,46 +492,6 @@ func writeFileAtomically(fsys *userfs.FS, name string, content []byte) error {
 	return err
 }
 
-// POST /api/v1/files/download-zip   body: { "paths": ["rel/path1", ...] }
-// Streams a zip of the requested paths straight into the response: nothing
-// is built in temp space first, and the work stops when the client goes.
-func (h *FilesHandler) DownloadZip(c *gin.Context) {
-	var body struct {
-		Paths []string `json:"paths"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil || len(body.Paths) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "paths required"})
-		return
-	}
-	names := make([]string, len(body.Paths))
-	for i, rel := range body.Paths {
-		var ok bool
-		if names[i], ok = requestName(c, rel); !ok {
-			return
-		}
-	}
-	fsys, err := userFS(c)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	// Once the zip starts streaming the status can't change, so check first.
-	for _, name := range names {
-		if _, err := fsys.Stat(name); err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "not found: " + filepath.Base(name)})
-			return
-		}
-	}
-
-	c.Header("Content-Type", "application/zip")
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "download.zip"}))
-	c.Status(http.StatusOK)
-	if err := writeZip(fsys, names, c.Writer); err != nil {
-		// The client sees a cut-off download; nothing more can be sent.
-		log.Printf("download-zip: %v", err)
-	}
-}
-
 // convertSizeLimit is the maximum file size for on-the-fly image conversion.
 // Files larger than this are served raw; the browser will show its own error.
 const convertSizeLimit = 50 * 1024 * 1024 // 50 MB

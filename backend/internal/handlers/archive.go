@@ -131,18 +131,45 @@ type compressEntry struct {
 	info        os.FileInfo
 }
 
-// walkInputs calls fn for each input and, for folders, everything inside.
-// Symbolic links inside folders are archived as the file they point to; links
-// to folders (which could loop) and links that can't be followed (outside
-// the user's folder, or broken) are left out.
-func walkInputs(fsys *userfs.FS, inputs []string, fn func(compressEntry) error) error {
+// walkInputs calls fn for each input and, for folders, everything inside; a file comes
+// opened, a folder without one. Symbolic links inside folders are archived as the file
+// they point to. Left out are links to folders (which could loop), links that can't be
+// followed (outside the user's folder, or broken), and what is neither a file nor a
+// folder (reading a pipe would wait forever).
+// What the server isn't allowed to read is an error, unless leaveOut is there to be
+// told: then that is left out, too.
+func walkInputs(fsys *userfs.FS, inputs []string, leaveOut func(name string), fn func(entry compressEntry, file *os.File) error) error {
+	unreadable := func(name string, err error) error {
+		if leaveOut == nil {
+			return err
+		}
+		leaveOut(name)
+		return nil
+	}
+	visit := func(entry compressEntry) error {
+		if entry.info.IsDir() {
+			return fn(entry, nil)
+		}
+		if !entry.info.Mode().IsRegular() {
+			return nil
+		}
+		file, err := fsys.Open(entry.name)
+		if err != nil {
+			return unreadable(entry.name, err)
+		}
+		defer file.Close()
+		return fn(entry, file)
+	}
 	for _, input := range inputs {
 		info, err := fsys.Stat(input)
 		if err != nil {
-			return err
+			if err := unreadable(input, err); err != nil {
+				return err
+			}
+			continue
 		}
 		if !info.IsDir() {
-			if err := fn(compressEntry{input, info.Name(), info}); err != nil {
+			if err := visit(compressEntry{input, info.Name(), info}); err != nil {
 				return err
 			}
 			continue
@@ -150,11 +177,14 @@ func walkInputs(fsys *userfs.FS, inputs []string, fn func(compressEntry) error) 
 		parent := filepath.Dir(input)
 		if err := fsys.WalkDir(input, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
-				return err
+				return unreadable(name, err)
 			}
 			info, err := entry.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // deleted meanwhile
+			}
 			if err != nil {
-				return err
+				return unreadable(name, err)
 			}
 			if entry.Type()&fs.ModeSymlink != 0 {
 				if info, err = fsys.Stat(name); err != nil || info.IsDir() {
@@ -169,7 +199,7 @@ func walkInputs(fsys *userfs.FS, inputs []string, fn func(compressEntry) error) 
 			if info.IsDir() {
 				archiveName += "/"
 			}
-			return fn(compressEntry{name, archiveName, info})
+			return visit(compressEntry{name, archiveName, info})
 		}); err != nil {
 			return err
 		}
@@ -197,7 +227,7 @@ func compressZip(ctx context.Context, fsys *userfs.FS, inputs []string, dest str
 	if err != nil {
 		return err
 	}
-	err = writeZip(fsys, inputs, writerUntil{ctx, f})
+	err = writeZip(fsys, inputs, nil, writerUntil{ctx, f})
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -205,9 +235,11 @@ func compressZip(ctx context.Context, fsys *userfs.FS, inputs []string, dest str
 }
 
 // writeZip writes a zip of the inputs (and everything in folders among them) to out.
-func writeZip(fsys *userfs.FS, inputs []string, out io.Writer) error {
+// leaveOut: see walkInputs. After an error the zip has no end, so that nothing takes it
+// for a whole one.
+func writeZip(fsys *userfs.FS, inputs []string, leaveOut func(name string), out io.Writer) error {
 	zw := zip.NewWriter(out)
-	err := walkInputs(fsys, inputs, func(e compressEntry) error {
+	err := walkInputs(fsys, inputs, leaveOut, func(e compressEntry, src *os.File) error {
 		header, err := zip.FileInfoHeader(e.info)
 		if err != nil {
 			return err
@@ -222,18 +254,13 @@ func writeZip(fsys *userfs.FS, inputs []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		src, err := fsys.Open(e.name)
-		if err != nil {
-			return err
-		}
-		defer src.Close()
 		_, err = io.Copy(w, src)
 		return err
 	})
-	if closeErr := zw.Close(); err == nil {
-		err = closeErr
+	if err != nil {
+		return err
 	}
-	return err
+	return zw.Close()
 }
 
 // --- Compress: TAR / TAR.GZ (pure Go) ---
@@ -260,7 +287,7 @@ func writeTar(fsys *userfs.FS, inputs []string, out io.Writer, gzipped bool) err
 		out = gz
 	}
 	tw := tar.NewWriter(out)
-	err := walkInputs(fsys, inputs, func(e compressEntry) error {
+	err := walkInputs(fsys, inputs, nil, func(e compressEntry, src *os.File) error {
 		header, err := tar.FileInfoHeader(e.info, "")
 		if err != nil {
 			return err
@@ -272,11 +299,6 @@ func writeTar(fsys *userfs.FS, inputs []string, out io.Writer, gzipped bool) err
 		if e.info.IsDir() {
 			return nil
 		}
-		src, err := fsys.Open(e.name)
-		if err != nil {
-			return err
-		}
-		defer src.Close()
 		_, err = io.Copy(tw, src)
 		return err
 	})

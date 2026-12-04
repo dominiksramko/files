@@ -98,6 +98,7 @@ func main() {
 			authed.GET("/files/search", filesH.Search)
 			authed.GET("/files/download", filesH.Download)
 			authed.POST("/files/download-zip", filesH.DownloadZip)
+			authed.POST("/files/download-zip/check", filesH.CheckZip)
 			authed.GET("/files/stream", filesH.Stream)
 			authed.GET("/files/content", filesH.ReadContent)
 			authed.PUT("/files/content", filesH.WriteContent)

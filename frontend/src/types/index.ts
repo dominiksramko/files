@@ -127,3 +127,10 @@ export interface TitleDetails extends TitleMatch {
   imdb: string // address of its page on IMDb; '' when not known
   trailer: string // address of its trailer on YouTube; '' when it has none
 }
+
+// What the server can't read of something that is to be downloaded as a zip.
+export interface ZipCheck {
+  readable: boolean // whether there is anything that it can
+  unreadable: string[] // the first of them
+  unreadable_count: number
+}

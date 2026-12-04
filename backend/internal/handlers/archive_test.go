@@ -306,7 +306,7 @@ func TestArchiveWritersReportAFullDisk(t *testing.T) {
 	defer fsys.Close()
 
 	writers := map[string]func(out io.Writer) error{
-		"zip":    func(out io.Writer) error { return writeZip(fsys, []string{"docs"}, out) },
+		"zip":    func(out io.Writer) error { return writeZip(fsys, []string{"docs"}, nil, out) },
 		"tar":    func(out io.Writer) error { return writeTar(fsys, []string{"docs"}, out, false) },
 		"tar.gz": func(out io.Writer) error { return writeTar(fsys, []string{"docs"}, out, true) },
 	}

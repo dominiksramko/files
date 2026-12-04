@@ -20,6 +20,13 @@ export default defineConfig({
         // Overridden in docker-compose.dev.yml, where the backend is reachable as `backend`
         target: process.env.API_PROXY_TARGET ?? 'http://localhost:8080',
         changeOrigin: true,
+        // A response the backend breaks off (a zip it can't go on with) has to break off
+        // for the browser too: by itself the proxy leaves it waiting for the rest.
+        configure: (proxy) => {
+          proxy.on('proxyRes', (proxyResponse, _request, response) => {
+            proxyResponse.on('close', () => { if (!proxyResponse.complete) response.destroy() })
+          })
+        },
       },
     },
   },
