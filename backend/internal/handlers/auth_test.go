@@ -26,7 +26,7 @@ import (
 // sessionRouter wires the login, account and user endpoints the way main.go does.
 func sessionRouter(db *sql.DB) *gin.Engine {
 	store := sessions.NewStore(db)
-	authHandler := NewAuthHandler(db, store)
+	authHandler := NewAuthHandler(db, store, "secret")
 	usersHandler := NewUsersHandler(db, "/srv/users", store)
 	router := gin.New()
 	router.POST("/login", authHandler.Login)
@@ -54,8 +54,12 @@ func call(t *testing.T, router http.Handler, method, target, token string, body 
 }
 
 func sessionCookieOf(response *httptest.ResponseRecorder) *http.Cookie {
+	return cookieOf(response, middleware.SessionCookie)
+}
+
+func cookieOf(response *httptest.ResponseRecorder, name string) *http.Cookie {
 	for _, cookie := range response.Result().Cookies() {
-		if cookie.Name == middleware.SessionCookie {
+		if cookie.Name == name {
 			return cookie
 		}
 	}
@@ -210,10 +214,13 @@ func TestHLSPlaylistHasNoToken(t *testing.T) {
 }
 
 // loginFrom attempts a login as username from the client address.
-func loginFrom(t *testing.T, router http.Handler, address, username, password string) *httptest.ResponseRecorder {
+func loginFrom(t *testing.T, router http.Handler, address, username, password string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	request := jsonRequest(t, http.MethodPost, "/login", map[string]string{"username": username, "password": password})
 	request.RemoteAddr = address + ":40000"
+	for _, cookie := range cookies {
+		request.AddCookie(cookie)
+	}
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	return recorder
@@ -257,6 +264,78 @@ func TestLoginLimitLeavesOthersAlone(t *testing.T) {
 	if !strings.Contains(response.Body.String(), "in a minute") {
 		t.Errorf("body = %s", response.Body)
 	}
+}
+
+func TestABrowserThatLoggedInBeforeIsNotKeptWaiting(t *testing.T) {
+	db := testutil.OpenDB(t)
+	testutil.CreateUser(t, db, "ann", false, "")
+	testutil.CreateUser(t, db, "bob", false, "")
+	router := sessionRouter(db)
+	first := loginFrom(t, router, "203.0.113.9", "ann", testutil.Password)
+	known := cookieOf(first, knownBrowserCookie)
+	if known == nil || !known.HttpOnly || known.SameSite != http.SameSiteStrictMode || known.Path != "/api/v1/auth" {
+		t.Fatalf("cookie %+v, want HttpOnly, SameSite=Strict and only for logging in", known)
+	}
+	// It logs nobody in.
+	request := httptest.NewRequest(http.MethodGet, "/me", nil)
+	request.AddCookie(known)
+	request.AddCookie(&http.Cookie{Name: middleware.SessionCookie, Value: known.Value})
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	assertStatus(t, recorder, http.StatusUnauthorized)
+
+	guess := func(username string) {
+		for attempt := range loginlimit.MaxFailures {
+			loginFrom(t, router, fmt.Sprintf("198.51.100.%d", attempt), username, "wrong")
+			loginFrom(t, router, "203.0.113.9", username, "wrong") // and from where ann is
+		}
+	}
+	guess("ann")
+	assertStatus(t, loginFrom(t, router, "203.0.113.10", "ann", testutil.Password), http.StatusTooManyRequests)
+	assertStatus(t, loginFrom(t, router, "203.0.113.9", "ann", testutil.Password, known), http.StatusOK)
+	// Good for ann alone.
+	guess("bob")
+	assertStatus(t, loginFrom(t, router, "203.0.113.11", "bob", testutil.Password, known), http.StatusTooManyRequests)
+	// … and no way around the limit for who has only the cookie.
+	for range loginlimit.MaxFailures {
+		assertStatus(t, loginFrom(t, router, "203.0.113.12", "ann", "wrong", known), http.StatusUnauthorized)
+	}
+	assertStatus(t, loginFrom(t, router, "203.0.113.12", "ann", testutil.Password, known), http.StatusTooManyRequests)
+}
+
+func TestBrowsersAreRememberedWhileTheyAreUsed(t *testing.T) {
+	db := testutil.OpenDB(t)
+	testutil.CreateUser(t, db, "ann", false, "")
+	router := sessionRouter(db)
+	session := &http.Cookie{Name: middleware.SessionCookie, Value: login(t, router, "ann")}
+	open := func(method, target string, body any, cookies ...*http.Cookie) *http.Cookie {
+		request := jsonRequest(t, method, target, body)
+		for _, cookie := range append(cookies, session) {
+			request.AddCookie(cookie)
+		}
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		assertStatus(t, recorder, http.StatusOK)
+		return cookieOf(recorder, knownBrowserCookie)
+	}
+	// Logged in since before there was such a cookie.
+	known := open(http.MethodGet, "/me", nil)
+	if known == nil {
+		t.Fatal("not remembered when the app was opened")
+	}
+	if again := open(http.MethodGet, "/me", nil, known); again != nil {
+		t.Error("told again although it's known")
+	}
+	// A new password makes strangers of all browsers but the one it was set in.
+	here := open(http.MethodPut, "/password", map[string]string{"current_password": testutil.Password, "new_password": "a new one"}, known)
+	if here == nil {
+		t.Fatal("not remembered with the new password")
+	}
+	for range loginlimit.MaxFailures {
+		loginFrom(t, router, "198.51.100.7", "ann", "wrong")
+	}
+	assertStatus(t, loginFrom(t, router, "203.0.113.9", "ann", "a new one", known), http.StatusTooManyRequests)
+	assertStatus(t, loginFrom(t, router, "203.0.113.9", "ann", "a new one", here), http.StatusOK)
 }
 
 func TestSuccessfulLoginResetsTheCount(t *testing.T) {
@@ -351,7 +430,7 @@ func TestNewUserGetsAFolder(t *testing.T) {
 	usersRoot := t.TempDir()
 	store := sessions.NewStore(db)
 	router := gin.New()
-	router.POST("/login", NewAuthHandler(db, store).Login)
+	router.POST("/login", NewAuthHandler(db, store, "secret").Login)
 	router.POST("/users", middleware.Auth(store), middleware.AdminOnly(), NewUsersHandler(db, usersRoot, store).Create)
 	boss := login(t, router, "boss")
 

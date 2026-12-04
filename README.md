@@ -43,7 +43,7 @@ Generated automatically and cached for: JPEG, PNG, GIF, WebP, BMP, TIFF (pure Go
 Each file gets two from one pass over it: a 320 px square for the file list and grid, and the whole picture within 640 px, shown in the preview while the file itself loads (and as a video's poster).
 
 ### Archive Operations
-- Extract ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, RAR, 7Z (including password-protected)
+- Extract ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, RAR, 7Z (including password-protected); extracting stops before the disk is full
 - Compress selected files to ZIP or 7Z (with optional password)
 - File conflict resolution: replace, keep both, or cancel
 
@@ -115,7 +115,7 @@ Video and audio resume from where you left off, per user.
 
 ### Multi-user
 - New passwords need at least 8 characters (existing ones keep working)
-- Password guessing is slowed down: 10 failed logins from one address within 15 minutes block it for the rest of that time; after 10 for one username, it takes one attempt a minute. Failed and refused logins are logged with the client address (for fail2ban and the like)
+- Password guessing is slowed down: 10 failed logins from one address within 15 minutes block it for the rest of that time; after 10 for one username, it takes one attempt a minute. A browser you have logged in with before is counted by itself, so nobody guessing elsewhere can keep you out. Failed and refused logins are logged with the client address (for fail2ban and the like)
 - Server-side login sessions in an HttpOnly cookie; they stay alive while used and end after 7 days unused (30 days at most), on logout, on a password change and when a user is deleted
 - Each user has their own root directory (restricts access to their folder)
 - Admin panel to create, edit, and delete users
@@ -205,7 +205,7 @@ The port is published on `127.0.0.1` only, so nothing outside the machine reache
 
 | Variable | Default | Description |
 |---|---|---|
-| `JWT_SECRET` | *(required)* | Signs the short-lived links Office previews use. Auto-generated if unset (open Office previews then stop working on restart). Login sessions don't depend on it. |
+| `JWT_SECRET` | *(required)* | Signs the short-lived links Office previews use, and what marks a browser as one you have logged in with before. Auto-generated if unset (after a restart, open Office previews then stop working and such browsers aren't recognized). Login sessions don't depend on it. |
 | `PORT` | `8080` | Port the server listens on. |
 | `DB_PATH` | `/data/files.db` | SQLite database path. |
 | `USERS_ROOT` | `/data/users` | Parent directory for all user root folders. |

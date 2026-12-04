@@ -53,7 +53,7 @@ func main() {
 	}
 
 	// Handlers
-	authH := handlers.NewAuthHandler(db, sessionStore)
+	authH := handlers.NewAuthHandler(db, sessionStore, cfg.JWTSecret)
 	filesH := handlers.NewFilesHandler(thumbSvc, cfg.ConvCacheDir)
 	filesH.SetConvCacheMaxBytes(cfg.ConvCacheMaxBytes)
 	archiveH := handlers.NewArchiveHandler()

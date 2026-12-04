@@ -40,7 +40,7 @@ func Load() *Config {
 	jwtSecret := os.Getenv("JWT_SECRET")
 	if jwtSecret == "" {
 		jwtSecret = randomHex(32)
-		log.Println("WARNING: JWT_SECRET not set — generated a random secret (Office preview links stop working on restart)")
+		log.Println("WARNING: JWT_SECRET not set — generated a random secret (Office preview links stop working on restart, and browsers that have logged in before aren't recognized any more)")
 	}
 
 	return &Config{

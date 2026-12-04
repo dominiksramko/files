@@ -26,17 +26,42 @@ type AuthHandler struct {
 	db       *sql.DB
 	sessions *sessions.Store
 	limiter  *loginlimit.Limiter
+	browsers *loginlimit.Browsers
 }
 
-func NewAuthHandler(db *sql.DB, sessionStore *sessions.Store) *AuthHandler {
-	return &AuthHandler{db: db, sessions: sessionStore, limiter: loginlimit.New()}
+// NewAuthHandler signs what it tells browsers that have logged in with secret.
+func NewAuthHandler(db *sql.DB, sessionStore *sessions.Store, secret string) *AuthHandler {
+	return &AuthHandler{db: db, sessions: sessionStore, limiter: loginlimit.New(), browsers: loginlimit.NewBrowsers(secret)}
+}
+
+// knownBrowserCookie marks a browser that has logged in as a user before
+// (loginlimit.Browsers). It logs nobody in and outlives the session, so that
+// nobody guessing passwords elsewhere can keep its user from logging in again.
+const knownBrowserCookie = "files_known"
+
+// rememberBrowser gives the browser that cookie, for a user it has shown to be.
+func (h *AuthHandler) rememberBrowser(c *gin.Context, user *models.User) {
+	middleware.SetCookie(c, &http.Cookie{
+		Name:   knownBrowserCookie,
+		Value:  h.browsers.Token(user.Username, user.Password),
+		Path:   "/api/v1/auth",
+		MaxAge: int(loginlimit.BrowserLifetime.Seconds()),
+	})
+}
+
+// recognizeBrowser returns what names the browser, "" when it hasn't logged in
+// as that user before; stale when it should be remembered again.
+func (h *AuthHandler) recognizeBrowser(c *gin.Context, user *models.User) (id string, stale bool) {
+	token, _ := c.Cookie(knownBrowserCookie)
+	return h.browsers.Recognize(token, user.Username, user.Password)
 }
 
 // POST /api/v1/auth/login
 // Starts a session: sets the session cookie and responds with the user. Too
 // many failed attempts from one address, or for one username, are refused
-// with 429 for a while (see loginlimit). Failed and refused attempts are
-// logged with the client's address, e.g. for fail2ban.
+// with 429 for a while (see loginlimit); a browser that has logged in as the
+// user before is counted by itself. Failed and refused attempts are logged with
+// the client's address, e.g. for fail2ban.
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req struct {
 		Username string `json:"username" binding:"required"`
@@ -48,14 +73,18 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	address := c.ClientIP()
-	if wait, ok := h.limiter.Begin(address, req.Username); !ok {
+	user, err := h.fetchUser(req.Username)
+	attempt := loginlimit.Attempt{Address: address, Username: req.Username}
+	if err == nil {
+		attempt.Browser, _ = h.recognizeBrowser(c, user)
+	}
+	if wait, ok := h.limiter.Begin(attempt); !ok {
 		log.Printf("login refused, too many attempts: user %q from %s", req.Username, address)
 		c.Header("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": tooManyAttemptsMessage(wait)})
 		return
 	}
 
-	user, err := h.fetchUser(req.Username)
 	if err == nil {
 		err = bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password))
 	} else {
@@ -66,7 +95,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
-	h.limiter.Succeeded(address, req.Username)
+	h.limiter.Succeeded(attempt)
 
 	token, expires, err := h.sessions.Create(user.ID)
 	if err != nil {
@@ -75,6 +104,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 	middleware.SetSessionCookie(c, token, expires)
+	h.rememberBrowser(c, user)
 	c.JSON(http.StatusOK, gin.H{"user": user.ToResponse()})
 }
 
@@ -125,12 +155,17 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 }
 
 // GET /api/v1/auth/me
+// Asked whenever the app is opened: a browser that stays logged in is remembered
+// as long as it's used.
 func (h *AuthHandler) Me(c *gin.Context) {
 	userID := c.GetInt64("userID")
 	user, err := h.fetchUserByID(userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
 		return
+	}
+	if _, stale := h.recognizeBrowser(c, user); stale {
+		h.rememberBrowser(c, user)
 	}
 	c.JSON(http.StatusOK, user.ToResponse())
 }
@@ -178,6 +213,9 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "password updated, but other sessions could not be ended"})
 		return
 	}
+	// The new password makes every browser an unknown one, except this.
+	user.Password = string(hash)
+	h.rememberBrowser(c, user)
 
 	c.JSON(http.StatusOK, gin.H{"message": "password updated"})
 }

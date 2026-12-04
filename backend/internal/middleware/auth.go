@@ -51,33 +51,31 @@ func Auth(store *sessions.Store) gin.HandlerFunc {
 	}
 }
 
-// SetSessionCookie sends the session cookie: HttpOnly (page scripts can't read
-// it), SameSite=Strict (other sites' pages and links don't send it), and Secure
-// when the request came over HTTPS, directly or through a proxy — plain-HTTP
-// setups on a trusted network would otherwise be unable to log in.
+// SetCookie sends a cookie that is HttpOnly (page scripts can't read it),
+// SameSite=Strict (other sites' pages and links don't send it), and Secure when
+// the request came over HTTPS, directly or through a proxy — plain-HTTP setups
+// on a trusted network would otherwise be unable to log in.
+func SetCookie(c *gin.Context, cookie *http.Cookie) {
+	cookie.HttpOnly = true
+	cookie.Secure = isHTTPS(c.Request)
+	cookie.SameSite = http.SameSiteStrictMode
+	http.SetCookie(c.Writer, cookie)
+}
+
+// SetSessionCookie sends the session cookie.
 func SetSessionCookie(c *gin.Context, token string, expires time.Time) {
-	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    token,
-		Path:     "/",
-		Expires:  expires,
-		MaxAge:   int(time.Until(expires).Seconds()),
-		HttpOnly: true,
-		Secure:   isHTTPS(c.Request),
-		SameSite: http.SameSiteStrictMode,
+	SetCookie(c, &http.Cookie{
+		Name:    SessionCookie,
+		Value:   token,
+		Path:    "/",
+		Expires: expires,
+		MaxAge:  int(time.Until(expires).Seconds()),
 	})
 }
 
 // ClearSessionCookie tells the browser to drop the session cookie.
 func ClearSessionCookie(c *gin.Context) {
-	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     SessionCookie,
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   isHTTPS(c.Request),
-		SameSite: http.SameSiteStrictMode,
-	})
+	SetCookie(c, &http.Cookie{Name: SessionCookie, Path: "/", MaxAge: -1})
 }
 
 func isHTTPS(r *http.Request) bool {
