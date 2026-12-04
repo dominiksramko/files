@@ -17,7 +17,7 @@ const SessionCookie = "files_session"
 
 // Auth lets a request through only with a live session cookie, and puts the
 // user's current details in the context: userID, username, isAdmin, rootDir,
-// plus sessionToken, and sessionStillValid (func() bool) for responses that
+// storageLimit, plus sessionToken, and sessionStillValid (func() bool) for responses that
 // stay open long after this check. The cookie is sent again whenever the
 // session's expiry moves, so it keeps alive while used.
 func Auth(store *sessions.Store) gin.HandlerFunc {
@@ -43,6 +43,7 @@ func Auth(store *sessions.Store) gin.HandlerFunc {
 		c.Set("username", session.User.Username)
 		c.Set("isAdmin", session.User.IsAdmin)
 		c.Set("rootDir", session.User.RootDir)
+		c.Set("storageLimit", session.User.StorageLimit)
 		c.Set("sessionToken", token)
 		c.Set("sessionStillValid", func() bool {
 			_, err := store.Lookup(token)

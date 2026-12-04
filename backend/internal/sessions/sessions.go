@@ -29,6 +29,8 @@ type User struct {
 	Username string
 	IsAdmin  bool
 	RootDir  string
+	// StorageLimit is what RootDir may take on disk, in bytes; 0: no limit.
+	StorageLimit int64
 }
 
 // Session is a valid session found for a token.
@@ -86,10 +88,10 @@ func (s *Store) Lookup(token string) (*Session, error) {
 	var session Session
 	var lastUsed, hardExpiry int64
 	err := s.db.QueryRow(`
-		SELECT u.id, u.username, u.is_admin, u.root_dir, s.last_used_at, s.expires_at
+		SELECT u.id, u.username, u.is_admin, u.root_dir, u.storage_limit, s.last_used_at, s.expires_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?`, hashToken(token),
-	).Scan(&session.User.ID, &session.User.Username, &session.User.IsAdmin, &session.User.RootDir, &lastUsed, &hardExpiry)
+	).Scan(&session.User.ID, &session.User.Username, &session.User.IsAdmin, &session.User.RootDir, &session.User.StorageLimit, &lastUsed, &hardExpiry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoSession
 	}

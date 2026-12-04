@@ -299,44 +299,50 @@ export const fileops = {
     request<{ message: string }>('POST', '/files/compress', { paths, dest, format, password, protect_filenames: protectFilenames, conflict_mode: conflictMode }),
 
   // Resolves with the names the files were saved under, in order (the folder
-  // is created if missing).
+  // is created if missing). Asks first whether the user has room for them: a
+  // refusal while sending reaches the browser as a broken connection.
   upload: (
     path: string,
     files: File[],
     onProgress?: (loaded: number, total: number) => void,
     conflictMode: ConflictMode = 'error',
   ): { promise: Promise<UploadResult>; abort: () => void } => {
-    let xhr: XMLHttpRequest
-    const promise = new Promise<UploadResult>((resolve, reject) => {
+    const asking = new AbortController()
+    let xhr: XMLHttpRequest | undefined
+    const send = () => new Promise<UploadResult>((resolve, reject) => {
       const form = new FormData()
       files.forEach((f, i) => {
         form.append('files', f)
         form.append(`mtime_${i}`, Math.floor(f.lastModified / 1000).toString())
       })
-      xhr = new XMLHttpRequest()
-      xhr.open('POST', `/api/v1/files/upload${qs({ path, conflict_mode: conflictMode })}`)
+      const sending = xhr = new XMLHttpRequest()
+      sending.open('POST', `/api/v1/files/upload${qs({ path, conflict_mode: conflictMode })}`)
       if (onProgress) {
-        xhr.upload.onprogress = (e) => {
+        sending.upload.onprogress = (e) => {
           if (e.lengthComputable) onProgress(e.loaded, e.total)
         }
       }
-      xhr.onload = () => {
-        noteStatus(xhr.status)
-        if (xhr.status >= 200 && xhr.status < 300) {
-          try { resolve(JSON.parse(xhr.responseText)) }
+      sending.onload = () => {
+        noteStatus(sending.status)
+        if (sending.status >= 200 && sending.status < 300) {
+          try { resolve(JSON.parse(sending.responseText)) }
           catch { reject(new Error('Invalid response')) }
         } else {
           try {
-            const err = JSON.parse(xhr.responseText)
-            reject(xhr.status === 409 ? new ConflictError(err.conflicts ?? []) : new Error(err.error ?? xhr.statusText))
-          } catch { reject(new Error(xhr.statusText)) }
+            const err = JSON.parse(sending.responseText)
+            reject(sending.status === 409 ? new ConflictError(err.conflicts ?? []) : new Error(err.error ?? sending.statusText))
+          } catch { reject(new Error(sending.statusText)) }
         }
       }
-      xhr.onerror = () => reject(new Error('Upload failed'))
-      xhr.onabort = () => reject(new Error('cancelled'))
-      xhr.send(form)
+      sending.onerror = () => reject(new Error('Upload failed'))
+      sending.onabort = () => reject(new Error('cancelled'))
+      sending.send(form)
     })
-    return { promise, abort: () => xhr?.abort() }
+    const size = files.reduce((sum, file) => sum + file.size, 0)
+    const promise = request('GET', `/files/room${qs({ size: String(size) })}`, undefined, asking.signal)
+      .catch((err) => { throw asking.signal.aborted ? new Error('cancelled') : err })
+      .then(send)
+    return { promise, abort: () => { asking.abort(); xhr?.abort() } }
   },
 }
 
@@ -421,10 +427,10 @@ export const adminCache = {
 export const users = {
   list: () => request<User[]>('GET', '/users'),
 
-  create: (data: { username: string; password: string; display_name?: string; root_dir?: string; is_admin?: boolean }) =>
+  create: (data: { username: string; password: string; display_name?: string; root_dir?: string; is_admin?: boolean; storage_limit?: number }) =>
     request<User>('POST', '/users', data),
 
-  update: (id: number, data: { password?: string; display_name?: string; root_dir?: string; is_admin?: boolean }) =>
+  update: (id: number, data: { password?: string; display_name?: string; root_dir?: string; is_admin?: boolean; storage_limit?: number }) =>
     request<User>('PUT', `/users/${id}`, data),
 
   delete: (id: number) => request<{ message: string }>('DELETE', `/users/${id}`),

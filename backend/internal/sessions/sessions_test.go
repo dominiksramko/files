@@ -55,10 +55,10 @@ func TestLookupSeesCurrentUserDetails(t *testing.T) {
 	store, annID := newTestStore(t, &now)
 	token, _, _ := store.Create(annID)
 
-	store.db.Exec(`UPDATE users SET is_admin = 1, root_dir = '/srv/elsewhere' WHERE id = ?`, annID)
+	store.db.Exec(`UPDATE users SET is_admin = 1, root_dir = '/srv/elsewhere', storage_limit = 5 WHERE id = ?`, annID)
 	session, _ := store.Lookup(token)
-	if !session.User.IsAdmin || session.User.RootDir != "/srv/elsewhere" {
-		t.Errorf("user = %+v, want the updated admin flag and root folder", session.User)
+	if !session.User.IsAdmin || session.User.RootDir != "/srv/elsewhere" || session.User.StorageLimit != 5 {
+		t.Errorf("user = %+v, want the updated admin flag, root folder and limit", session.User)
 	}
 
 	store.db.Exec(`DELETE FROM users WHERE id = ?`, annID)

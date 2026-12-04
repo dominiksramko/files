@@ -287,6 +287,11 @@ func (h *FilesHandler) Stream(c *gin.Context) {
 // maxEditableSize caps what ReadContent serves and WriteContent accepts.
 const maxEditableSize = 10 * 1024 * 1024 // 10 MB
 
+// maxUncountedGrowth: a save that adds no more than this is let through whatever the
+// user's storage limit. Nobody should lose what they typed because their folder is
+// full, and while typing a save comes every second.
+const maxUncountedGrowth = 64 * 1024
+
 // contentVersion identifies one exact content of a file, for optimistic
 // concurrency in the editors (sent as ETag, checked against If-Match).
 func contentVersion(data []byte) string {
@@ -337,16 +342,21 @@ func (h *FilesHandler) ReadContent(c *gin.Context) {
 // happens if the file is still at that version; otherwise 412 with the file's
 // current content and version, so the client can merge and retry. Without
 // If-Match the file is overwritten.
-// Responds with the new version and mod_time.
+// Responds with the new version and mod_time; with 507 when it adds a lot and the
+// user has no room for that.
 func (h *FilesHandler) WriteContent(c *gin.Context) {
 	fsys, name, ok := requestFolderName(c, c.Query("path"))
 	if !ok {
 		return
 	}
 
-	if info, err := fsys.Stat(name); err == nil && info.IsDir() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "path is a directory"})
-		return
+	var currentSize int64
+	if info, err := fsys.Stat(name); err == nil {
+		if info.IsDir() {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "path is a directory"})
+			return
+		}
+		currentSize = info.Size()
 	}
 
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxEditableSize+1))
@@ -357,6 +367,12 @@ func (h *FilesHandler) WriteContent(c *gin.Context) {
 	if int64(len(body)) > maxEditableSize {
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "content too large"})
 		return
+	}
+	if growth := int64(len(body)) - currentSize; growth > maxUncountedGrowth {
+		if err := storageRoomOf(c, fsys).take(growth); err != nil {
+			respondWriteError(c, err)
+			return
+		}
 	}
 
 	h.contentWriteMu.Lock()

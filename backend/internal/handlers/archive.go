@@ -14,7 +14,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -72,28 +71,50 @@ func (h *ArchiveHandler) Compress(c *gin.Context) {
 		return
 	}
 
-	dest, conflict, err := resolveDestConflict(fsys, dest, req.ConflictMode)
-	if conflict {
+	respondConflict := func() {
 		c.JSON(http.StatusConflict, gin.H{"error": "conflict", "conflicts": []string{filepath.Base(dest)}})
+	}
+	if _, taken, _ := resolveDestConflict(fsys, dest, "error"); taken && req.ConflictMode == "error" {
+		respondConflict()
 		return
 	}
+
+	// Written in a folder of its own next to the destination and moved into place
+	// when it's done: a failure leaves nothing behind, and what it was to replace as
+	// it was.
+	staging, err := createStagingFolder(fsys, filepath.Dir(dest), ".compress-tmp-")
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	defer fsys.RemoveAll(staging)
+	archive := filepath.Join(staging, "archive."+req.Format)
+	err = keepingSpaceFree(fsys, staging, storageRoomOf(c, fsys), func(ctx context.Context) error {
+		switch {
+		case req.Format == "zip" && req.Password == "":
+			return compressZip(ctx, fsys, inputs, archive)
+		case req.Format == "tar":
+			return compressTar(ctx, fsys, inputs, archive, false)
+		case req.Format == "tar.gz":
+			return compressTar(ctx, fsys, inputs, archive, true)
+		default: // 7z, or zip with a password
+			return compress7zFormat(ctx, fsys, inputs, archive, req.Format, req.Password, req.Format == "7z" && req.ProtectFilenames)
+		}
+	})
+	if err != nil {
+		respondWriteError(c, err)
+		return
+	}
 
-	switch {
-	case req.Format == "zip" && req.Password == "":
-		err = compressZip(fsys, inputs, dest)
-	case req.Format == "tar":
-		err = compressTar(fsys, inputs, dest, false)
-	case req.Format == "tar.gz":
-		err = compressTar(fsys, inputs, dest, true)
-	default: // 7z, or zip with a password
-		err = compress7zFormat(fsys, inputs, dest, req.Format, req.Password, req.Format == "7z" && req.ProtectFilenames)
+	dest, taken, err := resolveDestConflict(fsys, dest, req.ConflictMode)
+	if taken {
+		respondConflict()
+		return
+	}
+	if err == nil {
+		err = fsys.Rename(archive, dest)
 	}
 	if err != nil {
-		fsys.Remove(dest)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -156,14 +177,27 @@ func walkInputs(fsys *userfs.FS, inputs []string, fn func(compressEntry) error) 
 	return nil
 }
 
+// writerUntil writes to out until ctx ends.
+type writerUntil struct {
+	ctx context.Context
+	out io.Writer
+}
+
+func (until writerUntil) Write(content []byte) (int, error) {
+	if until.ctx.Err() != nil {
+		return 0, context.Cause(until.ctx)
+	}
+	return until.out.Write(content)
+}
+
 // --- Compress: ZIP (pure Go) ---
 
-func compressZip(fsys *userfs.FS, inputs []string, dest string) error {
+func compressZip(ctx context.Context, fsys *userfs.FS, inputs []string, dest string) error {
 	f, err := fsys.Create(dest)
 	if err != nil {
 		return err
 	}
-	err = writeZip(fsys, inputs, f)
+	err = writeZip(fsys, inputs, writerUntil{ctx, f})
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -204,12 +238,12 @@ func writeZip(fsys *userfs.FS, inputs []string, out io.Writer) error {
 
 // --- Compress: TAR / TAR.GZ (pure Go) ---
 
-func compressTar(fsys *userfs.FS, inputs []string, dest string, gzipped bool) error {
+func compressTar(ctx context.Context, fsys *userfs.FS, inputs []string, dest string, gzipped bool) error {
 	f, err := fsys.Create(dest)
 	if err != nil {
 		return err
 	}
-	err = writeTar(fsys, inputs, f, gzipped)
+	err = writeTar(fsys, inputs, writerUntil{ctx, f}, gzipped)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -262,7 +296,7 @@ func writeTar(fsys *userfs.FS, inputs []string, out io.Writer, gzipped bool) err
 // compress7zFormat runs 7z on the inputs' real locations (checked to be in
 // the user's folder), writing the archive to dest's real folder. -snl stores
 // symbolic links as links rather than following them.
-func compress7zFormat(fsys *userfs.FS, inputs []string, dest string, format string, password string, protectFilenames bool) error {
+func compress7zFormat(ctx context.Context, fsys *userfs.FS, inputs []string, dest string, format string, password string, protectFilenames bool) error {
 	realDir, err := fsys.RealPath(filepath.Dir(dest))
 	if err != nil {
 		return err
@@ -283,8 +317,8 @@ func compress7zFormat(fsys *userfs.FS, inputs []string, dest string, format stri
 		args = append(args, realInput)
 	}
 
-	var stderr bytes.Buffer
-	cmd := exec.Command("7z", args...)
+	var stderr headWriter
+	cmd := media.Command(ctx, "7z", args...)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -382,14 +416,14 @@ func mentionsPassword(output string) bool {
 }
 
 // respondArchiveError answers a failed listing or extraction: a password
-// problem as 400 with password_required, so the app asks for one; a disk that is
-// nearly full as 507; anything else with status.
+// problem as 400 with password_required, so the app asks for one; a lack of
+// space as 507; anything else with status.
 func respondArchiveError(c *gin.Context, status int, err error) {
 	if errors.Is(err, errPasswordRequired) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "password_required": true})
 		return
 	}
-	if errors.Is(err, errDiskNearlyFull) {
+	if isOutOfSpace(err) {
 		status = http.StatusInsufficientStorage
 	}
 	c.JSON(status, gin.H{"error": err.Error()})
@@ -514,7 +548,7 @@ func (h *ArchiveHandler) Extract(c *gin.Context) {
 		return
 	}
 	// Nobody knows how much comes out of it.
-	err = keepingSpaceFree(realContents, func(ctx context.Context) error {
+	err = keepingSpaceFree(fsys, staging, storageRoomOf(c, fsys), func(ctx context.Context) error {
 		return extractArchive(ctx, fsys, archivePath, contents, realContents, req.Password)
 	})
 	if err != nil {

@@ -251,24 +251,20 @@ func (h *AuthHandler) UpdateProfile(c *gin.Context) {
 }
 
 func (h *AuthHandler) fetchUser(username string) (*models.User, error) {
-	row := h.db.QueryRow(
-		`SELECT id, username, password, root_dir, is_admin, display_name, subtitle_prefs FROM users WHERE username = ?`,
-		username,
-	)
-	return scanUser(row)
+	return scanUser(h.db.QueryRow(`SELECT `+userColumns+` FROM users WHERE username = ?`, username))
 }
 
 func (h *AuthHandler) fetchUserByID(id int64) (*models.User, error) {
-	row := h.db.QueryRow(
-		`SELECT id, username, password, root_dir, is_admin, display_name, subtitle_prefs FROM users WHERE id = ?`,
-		id,
-	)
-	return scanUser(row)
+	return scanUser(h.db.QueryRow(`SELECT `+userColumns+` FROM users WHERE id = ?`, id))
 }
 
-func scanUser(row *sql.Row) (*models.User, error) {
+// userColumns are what scanUser reads, in its order.
+const userColumns = `id, username, password, root_dir, is_admin, display_name, subtitle_prefs, storage_limit`
+
+// scanUser reads a user from a row (*sql.Row or *sql.Rows) of userColumns.
+func scanUser(row interface{ Scan(...any) error }) (*models.User, error) {
 	u := &models.User{}
-	err := row.Scan(&u.ID, &u.Username, &u.Password, &u.RootDir, &u.IsAdmin, &u.DisplayName, &u.SubtitlePrefsRaw)
+	err := row.Scan(&u.ID, &u.Username, &u.Password, &u.RootDir, &u.IsAdmin, &u.DisplayName, &u.SubtitlePrefsRaw, &u.StorageLimit)
 	if err != nil {
 		return nil, err
 	}

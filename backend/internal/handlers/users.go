@@ -26,7 +26,7 @@ func NewUsersHandler(db *sql.DB, usersRoot string, sessionStore *sessions.Store)
 
 // GET /api/v1/users
 func (h *UsersHandler) List(c *gin.Context) {
-	rows, err := h.db.Query(`SELECT id, username, root_dir, is_admin, display_name, subtitle_prefs FROM users ORDER BY username`)
+	rows, err := h.db.Query(`SELECT ` + userColumns + ` FROM users ORDER BY username`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -35,8 +35,8 @@ func (h *UsersHandler) List(c *gin.Context) {
 
 	users := []models.UserResponse{}
 	for rows.Next() {
-		var u models.User
-		if err := rows.Scan(&u.ID, &u.Username, &u.RootDir, &u.IsAdmin, &u.DisplayName, &u.SubtitlePrefsRaw); err != nil {
+		u, err := scanUser(rows)
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -48,11 +48,12 @@ func (h *UsersHandler) List(c *gin.Context) {
 // POST /api/v1/users
 func (h *UsersHandler) Create(c *gin.Context) {
 	var req struct {
-		Username    string `json:"username" binding:"required"`
-		Password    string `json:"password" binding:"required"`
-		DisplayName string `json:"display_name"`
-		RootDir     string `json:"root_dir"`
-		IsAdmin     bool   `json:"is_admin"`
+		Username     string `json:"username" binding:"required"`
+		Password     string `json:"password" binding:"required"`
+		DisplayName  string `json:"display_name"`
+		RootDir      string `json:"root_dir"`
+		IsAdmin      bool   `json:"is_admin"`
+		StorageLimit int64  `json:"storage_limit" binding:"min=0"` // bytes; 0: no limit
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -85,8 +86,8 @@ func (h *UsersHandler) Create(c *gin.Context) {
 	}
 
 	result, err := h.db.Exec(
-		`INSERT INTO users (username, password, root_dir, is_admin, display_name) VALUES (?, ?, ?, ?, ?)`,
-		req.Username, string(hash), rootDir, req.IsAdmin, req.DisplayName,
+		`INSERT INTO users (username, password, root_dir, is_admin, display_name, storage_limit) VALUES (?, ?, ?, ?, ?, ?)`,
+		req.Username, string(hash), rootDir, req.IsAdmin, req.DisplayName, req.StorageLimit,
 	)
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "username already exists"})
@@ -101,6 +102,7 @@ func (h *UsersHandler) Create(c *gin.Context) {
 		RootDir:       rootDir,
 		IsAdmin:       req.IsAdmin,
 		SubtitlePrefs: models.DefaultSubtitlePrefs(),
+		StorageLimit:  req.StorageLimit,
 	})
 }
 
@@ -113,10 +115,11 @@ func (h *UsersHandler) Update(c *gin.Context) {
 	}
 
 	var req struct {
-		Password    string  `json:"password"`
-		RootDir     string  `json:"root_dir"`
-		IsAdmin     *bool   `json:"is_admin"`
-		DisplayName *string `json:"display_name"`
+		Password     string  `json:"password"`
+		RootDir      string  `json:"root_dir"`
+		IsAdmin      *bool   `json:"is_admin"`
+		DisplayName  *string `json:"display_name"`
+		StorageLimit *int64  `json:"storage_limit" binding:"omitempty,min=0"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -124,9 +127,8 @@ func (h *UsersHandler) Update(c *gin.Context) {
 	}
 
 	// Fetch current record
-	row := h.db.QueryRow(`SELECT id, username, password, root_dir, is_admin, display_name, subtitle_prefs FROM users WHERE id = ?`, id)
-	var u models.User
-	if err := row.Scan(&u.ID, &u.Username, &u.Password, &u.RootDir, &u.IsAdmin, &u.DisplayName, &u.SubtitlePrefsRaw); err != nil {
+	u, err := scanUser(h.db.QueryRow(`SELECT `+userColumns+` FROM users WHERE id = ?`, id))
+	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
 		return
 	}
@@ -154,10 +156,13 @@ func (h *UsersHandler) Update(c *gin.Context) {
 	if req.DisplayName != nil {
 		u.DisplayName = *req.DisplayName
 	}
+	if req.StorageLimit != nil {
+		u.StorageLimit = *req.StorageLimit
+	}
 
 	_, err = h.db.Exec(
-		`UPDATE users SET password = ?, root_dir = ?, is_admin = ?, display_name = ? WHERE id = ?`,
-		newHash, u.RootDir, u.IsAdmin, u.DisplayName, id,
+		`UPDATE users SET password = ?, root_dir = ?, is_admin = ?, display_name = ?, storage_limit = ? WHERE id = ?`,
+		newHash, u.RootDir, u.IsAdmin, u.DisplayName, u.StorageLimit, id,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import type { User } from '@/types'
 import { users as usersApi, adminCache } from '@/utils/api'
+import { storageLimitLabel } from '@/utils/storageLimit'
 import { useToast } from '@/composables/useToast'
 import UserFormModal from '@/components/admin/UserFormModal.vue'
 import AppSpinner from '@/components/ui/AppSpinner.vue'
@@ -141,6 +142,7 @@ onMounted(fetchUsers)
             </div>
             <p v-if="u.display_name" class="text-xs text-zinc-500 mt-0.5">{{ u.username }}</p>
             <p class="text-xs text-zinc-600 font-mono mt-0.5 truncate">{{ u.root_dir || '—' }}</p>
+            <p v-if="u.storage_limit" class="text-xs text-zinc-500 mt-0.5">Limited to {{ storageLimitLabel(u.storage_limit) }}</p>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button
@@ -168,6 +170,7 @@ onMounted(fetchUsers)
           <tr class="border-b border-zinc-800">
             <th class="text-left px-6 pb-3 pt-4 font-medium text-zinc-400">Username</th>
             <th class="text-left px-6 pb-3 pt-4 font-medium text-zinc-400">Root directory</th>
+            <th class="text-left px-6 pb-3 pt-4 font-medium text-zinc-400 whitespace-nowrap">Storage limit</th>
             <th class="text-left px-6 pb-3 pt-4 font-medium text-zinc-400 w-20">Role</th>
             <th class="w-24 pb-3 pt-4" />
           </tr>
@@ -186,6 +189,7 @@ onMounted(fetchUsers)
               <p v-if="u.display_name" class="text-xs text-zinc-500">{{ u.username }}</p>
             </td>
             <td class="py-3 px-6 text-zinc-400 font-mono text-xs">{{ u.root_dir || '—' }}</td>
+            <td class="py-3 px-6 text-zinc-400 whitespace-nowrap">{{ storageLimitLabel(u.storage_limit ?? 0) }}</td>
             <td class="py-3 px-6">
               <span
                 :class="[

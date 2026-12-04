@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { auth as authApi, system as systemApi } from '@/utils/api'
+import { formatSize } from '@/utils/formatters'
 import { newPasswordProblem } from '@/utils/password'
 import AppSpinner from '@/components/ui/AppSpinner.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
@@ -121,24 +122,15 @@ async function saveDisplayName() {
   }
 }
 
-// --- Disk space ---
+// --- Disk space (for a user with a storage limit: that, and what their files take) ---
 const diskSpace = ref<{ total: number; free: number; used: number; pct: number } | null>(null)
+const spaceUsed = computed(() => (diskSpace.value?.used ? formatSize(diskSpace.value.used) : '0 B'))
 const appVersion = ref('')
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1e12) return (bytes / 1e12).toFixed(1) + ' TB'
-  if (bytes >= 1e9)  return (bytes / 1e9).toFixed(1) + ' GB'
-  if (bytes >= 1e6)  return (bytes / 1e6).toFixed(1) + ' MB'
-  return (bytes / 1e3).toFixed(0) + ' KB'
-}
-
-onMounted(async () => {
-  try {
-    diskSpace.value = await systemApi.diskSpace()
-  } catch { /* non-fatal */ }
-  try {
-    appVersion.value = await systemApi.version()
-  } catch { /* non-fatal */ }
+// Both are shown when they come, if they do: a folder with a limit is measured first.
+onMounted(() => {
+  systemApi.diskSpace().then((space) => { diskSpace.value = space }, () => {})
+  systemApi.version().then((version) => { appVersion.value = version }, () => {})
 })
 
 // --- Change password ---
@@ -210,7 +202,7 @@ async function changePassword() {
             <div class="sm:hidden">
               <p class="text-xs text-zinc-500 font-medium mb-0.5">Disk space</p>
               <p class="text-xs text-zinc-400 mb-1.5">
-                {{ formatBytes(diskSpace.used) }} used of {{ formatBytes(diskSpace.total) }}
+                {{ spaceUsed }} used of {{ formatSize(diskSpace.total) }}
                 <span class="text-zinc-500">({{ diskSpace.pct.toFixed(0) }}%)</span>
               </p>
             </div>
@@ -218,7 +210,7 @@ async function changePassword() {
             <div class="hidden sm:flex items-center justify-between mb-1.5">
               <p class="text-xs text-zinc-500 font-medium">Disk space</p>
               <p class="text-xs text-zinc-400">
-                {{ formatBytes(diskSpace.used) }} used of {{ formatBytes(diskSpace.total) }}
+                {{ spaceUsed }} used of {{ formatSize(diskSpace.total) }}
                 <span class="text-zinc-500">({{ diskSpace.pct.toFixed(0) }}%)</span>
               </p>
             </div>

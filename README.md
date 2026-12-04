@@ -119,6 +119,7 @@ Video and audio resume from where you left off, per user.
 - Server-side login sessions in an HttpOnly cookie; they stay alive while used and end after 7 days unused (30 days at most), on logout, on a password change and when a user is deleted
 - Each user has their own root directory (restricts access to their folder)
 - Admin panel to create, edit, and delete users
+- Storage limit per user (none unless an admin sets one), counted over their root directory: what would go over it (uploads, copies, extracting, compressing) is refused. Nothing is ever deleted, and a user over the limit can still open, move, delete and edit their files
 - Per-user display names and passwords
 
 ---

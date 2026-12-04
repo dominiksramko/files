@@ -22,8 +22,17 @@ describe('fileops.rename', () => {
   })
 })
 
-// A stand-in XMLHttpRequest answering every request with status and body.
+// Answers whether there's room for an upload.
+function fakeRoom(status = 200, body: unknown = { fits: true }) {
+  const asked = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }))
+  vi.stubGlobal('fetch', asked)
+  return asked
+}
+
+// A stand-in XMLHttpRequest answering every request with status and body, where
+// there's room for what is sent.
 function fakeXhr(status: number, body: unknown) {
+  fakeRoom()
   const opened: string[] = []
   class FakeXhr {
     status = status
@@ -55,6 +64,26 @@ describe('fileops.upload', () => {
     const error = await fileops.upload('', [new File(['x'], 'a.txt')]).promise.catch((err) => err)
     expect(error).toBeInstanceOf(ConflictError)
     expect(error.conflicts).toEqual(['a.txt'])
+  })
+
+  it('sends nothing when there is no room for all of it, and says why', async () => {
+    const opened = fakeXhr(200, { message: 'uploaded', count: 2 })
+    const asked = fakeRoom(507, { error: 'not enough space' })
+    const { promise } = fileops.upload('', [new File(['abc'], 'a.txt'), new File(['de'], 'b.txt')])
+    await expect(promise).rejects.toThrow('not enough space')
+    expect(asked.mock.calls[0]![0]).toBe('/api/v1/files/room?size=5')
+    expect(opened).toEqual([])
+  })
+
+  it('sends nothing when cancelled while still asking', async () => {
+    const opened = fakeXhr(200, { message: 'uploaded', count: 1 })
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+    }))
+    const { promise, abort } = fileops.upload('', [new File(['x'], 'a.txt')])
+    abort()
+    await expect(promise).rejects.toThrow('cancelled')
+    expect(opened).toEqual([])
   })
 })
 

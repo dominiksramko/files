@@ -69,18 +69,19 @@ func removeEntries(c *gin.Context, fsys *userfs.FS, names []string) bool {
 // body: { "paths": ["rel/src1", ...], "dest": "rel/dest_dir", "conflict_mode": "error"|"replace"|"rename" }
 // conflict_mode defaults to "error" — returns HTTP 409 with conflicting names.
 func (h *FileOpsHandler) Copy(c *gin.Context) {
-	h.transfer(c, "copied", copyEntry)
+	h.transfer(c, "copied", true)
 }
 
 // POST /api/v1/files/move
 // body: { "paths": ["rel/src1", ...], "dest": "rel/dest_dir", "conflict_mode": "error"|"replace"|"rename" }
 // conflict_mode defaults to "error" — returns HTTP 409 with conflicting names.
 func (h *FileOpsHandler) Move(c *gin.Context) {
-	h.transfer(c, "moved", moveEntry)
+	h.transfer(c, "moved", false)
 }
 
-// transfer copies or moves (per apply) the requested items into a folder.
-func (h *FileOpsHandler) transfer(c *gin.Context, done string, apply func(fsys *userfs.FS, src, dst string) error) {
+// transfer copies or moves the requested items into a folder. Copies have to fit
+// in the user's storage limit.
+func (h *FileOpsHandler) transfer(c *gin.Context, done string, copying bool) {
 	var body struct {
 		Paths        []string `json:"paths"`
 		Dest         string   `json:"dest"`
@@ -109,6 +110,15 @@ func (h *FileOpsHandler) transfer(c *gin.Context, done string, apply func(fsys *
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("%s can't go inside itself", filepath.Base(src))})
 		return
 	}
+	apply := moveEntry
+	if copying {
+		room := storageRoomOf(c, fsys)
+		if err := room.fitsCopyOf(sources); err != nil {
+			respondWriteError(c, err)
+			return
+		}
+		apply = func(fsys *userfs.FS, src, dst string) error { return copyEntry(fsys, src, dst, room) }
+	}
 
 	if body.ConflictMode == "error" {
 		if conflicts := findConflicts(fsys, sources, dest); len(conflicts) > 0 {
@@ -121,7 +131,7 @@ func (h *FileOpsHandler) transfer(c *gin.Context, done string, apply func(fsys *
 	for _, src := range sources {
 		dstName := batchTargetName(filepath.Base(src), body.ConflictMode, existing, claimed)
 		if err := apply(fsys, src, filepath.Join(dest, dstName)); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			respondWriteError(c, err)
 			return
 		}
 	}
@@ -139,7 +149,7 @@ func (h *FileOpsHandler) transfer(c *gin.Context, done string, apply func(fsys *
 // Files are streamed from the request into hidden ".part" files in the
 // target folder (no copy in the container's temp space), then renamed into
 // place once the whole request has arrived; on any failure the .part files
-// are removed.
+// are removed. What goes over the user's storage limit is such a failure (507).
 func (h *FileOpsHandler) Upload(c *gin.Context) {
 	conflictMode := c.DefaultQuery("conflict_mode", "error")
 	fsys, dest, ok := requestFolderName(c, c.Query("path"))
@@ -149,6 +159,12 @@ func (h *FileOpsHandler) Upload(c *gin.Context) {
 	reader, err := c.Request.MultipartReader()
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid multipart form"})
+		return
+	}
+	// Refused at once when it's known to be too much, and as it comes when it isn't.
+	room := storageRoomOf(c, fsys)
+	if err := room.fits(max(c.Request.ContentLength, 0)); err != nil {
+		respondWriteError(c, err)
 		return
 	}
 	if err := fsys.MkdirAll(dest, 0o755); err != nil {
@@ -187,11 +203,11 @@ func (h *FileOpsHandler) Upload(c *gin.Context) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid filename: " + err.Error()})
 				return
 			}
-			partName, err := receivePart(fsys, dest, part)
+			partName, err := receivePart(fsys, dest, part, room)
 			part.Close()
 			files = append(files, &received{name: name, partName: partName})
 			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				respondWriteError(c, err)
 				return
 			}
 		case strings.HasPrefix(field, "mtime_"):
@@ -241,13 +257,14 @@ func (h *FileOpsHandler) Upload(c *gin.Context) {
 }
 
 // receivePart streams one uploaded file into a new hidden ".part" file in the
-// folder dir and returns its name (set even on error, for cleanup).
-func receivePart(fsys *userfs.FS, dir string, content io.Reader) (string, error) {
+// folder dir, as far as there's room, and returns its name (set even on error, for
+// cleanup).
+func receivePart(fsys *userfs.FS, dir string, content io.Reader, room *storageRoom) (string, error) {
 	out, name, err := createTempFile(fsys, dir, ".~upload_")
 	if err != nil {
 		return "", err
 	}
-	if _, err := io.Copy(out, content); err != nil {
+	if _, err := io.Copy(room.limited(out), content); err != nil {
 		out.Close()
 		return name, err
 	}
@@ -518,12 +535,12 @@ func resolveDestConflict(fsys *userfs.FS, dest, mode string) (resolved string, c
 // ── Copy helpers ──────────────────────────────────────────────────────────────
 
 // moveEntry moves a file or folder; across disks (mounts inside the folder),
-// by copying then deleting.
+// by copying then deleting (which adds nothing, whatever the storage limit).
 func moveEntry(fsys *userfs.FS, src, dst string) error {
 	if err := fsys.Rename(src, dst); err == nil {
 		return nil
 	}
-	if err := copyEntry(fsys, src, dst); err != nil {
+	if err := copyEntry(fsys, src, dst, nil); err != nil {
 		return err
 	}
 	return fsys.RemoveAll(src)
@@ -531,8 +548,9 @@ func moveEntry(fsys *userfs.FS, src, dst string) error {
 
 // copyEntry copies a file or folder recursively from src to dst. A symbolic
 // link is copied as a link (following it could loop); it still can't lead
-// outside the folder, as every use goes through userfs.
-func copyEntry(fsys *userfs.FS, src, dst string) error {
+// outside the folder, as every use goes through userfs. It stops when room is used
+// up.
+func copyEntry(fsys *userfs.FS, src, dst string, room *storageRoom) error {
 	info, err := fsys.Lstat(src)
 	if err != nil {
 		return err
@@ -545,13 +563,13 @@ func copyEntry(fsys *userfs.FS, src, dst string) error {
 		}
 		return fsys.Symlink(target, dst)
 	case info.IsDir():
-		return copyDir(fsys, src, dst, info)
+		return copyDir(fsys, src, dst, info, room)
 	default:
-		return copyFileViaTemp(fsys, src, dst)
+		return copyFileViaTemp(fsys, src, dst, room)
 	}
 }
 
-func copyDir(fsys *userfs.FS, src, dst string, info os.FileInfo) error {
+func copyDir(fsys *userfs.FS, src, dst string, info os.FileInfo, room *storageRoom) error {
 	if err := fsys.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
@@ -560,7 +578,7 @@ func copyDir(fsys *userfs.FS, src, dst string, info os.FileInfo) error {
 		return err
 	}
 	for _, e := range entries {
-		if err := copyEntry(fsys, filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+		if err := copyEntry(fsys, filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), room); err != nil {
 			return err
 		}
 	}
@@ -571,7 +589,7 @@ func copyDir(fsys *userfs.FS, src, dst string, info os.FileInfo) error {
 // copyFileViaTemp copies src to dst via a temporary file with SHA-256 verification.
 // The temp file is created in the same folder as dst so the final rename is
 // atomic (same filesystem). On any error the temp file is removed.
-func copyFileViaTemp(fsys *userfs.FS, src, dst string) error {
+func copyFileViaTemp(fsys *userfs.FS, src, dst string, room *storageRoom) error {
 	in, err := fsys.Open(src)
 	if err != nil {
 		return err
@@ -598,7 +616,7 @@ func copyFileViaTemp(fsys *userfs.FS, src, dst string) error {
 	// Stream-copy while hashing the source data.
 	srcHasher := sha256.New()
 	tee := io.TeeReader(in, srcHasher)
-	if _, err = io.Copy(tmp, tee); err != nil {
+	if _, err = io.Copy(room.limited(tmp), tee); err != nil {
 		tmp.Close()
 		return err
 	}

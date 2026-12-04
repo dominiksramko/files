@@ -229,7 +229,13 @@ func TestWritingStopsBeforeTheDiskIsFull(t *testing.T) {
 		}
 		return hardly
 	})
-	err := keepingSpaceFree(t.TempDir(), func(ctx context.Context) error {
+	annRoot, _ := newUserFolders(t)
+	fsys, err := userfs.Open(annRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fsys.Close()
+	err = keepingSpaceFree(fsys, "docs", nil, func(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -244,7 +250,7 @@ func TestWritingStopsBeforeTheDiskIsFull(t *testing.T) {
 	diskWith(t, func(int) diskSpace { return enough })
 	own := errors.New("broken")
 	for _, want := range []error{own, nil} {
-		if err := keepingSpaceFree(t.TempDir(), func(context.Context) error { return want }); err != want {
+		if err := keepingSpaceFree(fsys, "docs", nil, func(context.Context) error { return want }); err != want {
 			t.Errorf("err = %v, want %v", err, want)
 		}
 	}

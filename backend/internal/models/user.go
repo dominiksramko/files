@@ -28,6 +28,7 @@ type User struct {
 	RootDir          string `json:"root_dir"`
 	IsAdmin          bool   `json:"is_admin"`
 	SubtitlePrefsRaw string `json:"-"`
+	StorageLimit     int64  `json:"storage_limit"` // bytes the root dir may take; 0: no limit
 }
 
 // UserResponse is the safe subset sent to clients.
@@ -38,6 +39,7 @@ type UserResponse struct {
 	RootDir       string        `json:"root_dir"`
 	IsAdmin       bool          `json:"is_admin"`
 	SubtitlePrefs SubtitlePrefs `json:"subtitle_prefs"`
+	StorageLimit  int64         `json:"storage_limit"`
 }
 
 func (u *User) ToResponse() UserResponse {
@@ -67,5 +69,6 @@ func (u *User) ToResponse() UserResponse {
 		RootDir:       u.RootDir,
 		IsAdmin:       u.IsAdmin,
 		SubtitlePrefs: prefs,
+		StorageLimit:  u.StorageLimit,
 	}
 }

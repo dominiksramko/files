@@ -72,6 +72,10 @@ func (handler *ScreenshotHandler) Take(ctx *gin.Context) {
 		return
 	}
 
+	if err := storageRoomOf(ctx, fsys).take(int64(len(image))); err != nil {
+		respondWriteError(ctx, err)
+		return
+	}
 	folder := filepath.Dir(video)
 	existing, claimed := buildExistingMap(fsys, folder)
 	outputFilename = findFreeName(outputFilename, existing, claimed)

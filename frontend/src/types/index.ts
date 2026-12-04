@@ -13,6 +13,7 @@ export interface User {
   root_dir: string
   is_admin: boolean
   subtitle_prefs?: SubtitlePrefs
+  storage_limit?: number // bytes root_dir may take; 0: no limit
 }
 
 export interface LoginResponse {
