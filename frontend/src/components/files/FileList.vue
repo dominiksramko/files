@@ -15,6 +15,7 @@ const props = defineProps<{
   sortKey: string
   sortDesc: boolean
   selected: string[]
+  menuPaths: string[] // what the open context menu is about
 }>()
 
 const emit = defineEmits<{
@@ -110,6 +111,7 @@ const { handleClick, dragOverPath, onDragStart, onDragEnd, onDragOver, onDragLea
             :class="[
               'border-b border-zinc-800/50 cursor-pointer group transition-all',
               longPressTargetPath === entry.path ? 'scale-[0.99] bg-zinc-700/60' : '',
+              menuPaths.includes(entry.path) ? 'menu-target' : '',
               entry.is_dir && dragOverPath === entry.path
                 ? 'bg-blue-900/30 outline outline-1 outline-blue-500/40'
                 : selected.includes(entry.path)

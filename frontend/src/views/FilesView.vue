@@ -1067,6 +1067,7 @@ onMounted(async () => {
         :entries="visibleEntries"
         :loading="filesStore.loading || prefLoading"
         :selected="selectedPaths"
+        :menu-paths="contextMenuState?.paths ?? []"
 
         @navigate="navigate"
         @preview="openPreview"
@@ -1084,6 +1085,7 @@ onMounted(async () => {
         :sort-key="sortKey"
         :sort-desc="sortDesc"
         :selected="selectedPaths"
+        :menu-paths="contextMenuState?.paths ?? []"
         @navigate="navigate"
         @preview="openPreview"
         @archive-preview="openArchive"

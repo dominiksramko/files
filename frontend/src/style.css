@@ -104,6 +104,27 @@
   }
 }
 
+/* The page behind an open menu (useMenuOverPage): nothing on it reacts to the mouse,
+   as a click there only closes the menu. Not for fingers: they don't hover, and Safari
+   on iOS reports no press on a page that takes none. */
+@media (hover: hover) {
+  .behind-menu { pointer-events: none; }
+}
+/* What an open context menu is about: the file or card that was right-clicked.
+   Drawn inside its edge, so that nothing moves. A row, as wide as the window, is
+   lit up instead, over the blue it has when it's selected. At once: an outline that
+   is faded in starts thick and white, which flashes. */
+.menu-target {
+  outline: 2px solid #a1a1aa;
+  outline-offset: -2px;
+  transition: none;
+}
+tr.menu-target {
+  outline: 1px solid #71717a;
+  outline-offset: -1px;
+  background-image: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1));
+}
+
 /* Drag-and-drop (vue-draggable-plus with force-fallback). Global because
    SortableJS clones the dragged element onto document.body. */
 /* The faded placeholder left in the list while dragging. */

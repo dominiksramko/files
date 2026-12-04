@@ -11,6 +11,7 @@ const props = defineProps<{
   entries: FileEntry[]
   loading: boolean
   selected: string[]
+  menuPaths: string[] // what the open context menu is about
 }>()
 const emit = defineEmits<{
   navigate: [path: string]
@@ -154,6 +155,7 @@ const { handleClick, dragOverPath, onDragStart, onDragEnd, onDragOver, onDragLea
           :class="[
             'group border rounded-xl overflow-hidden cursor-pointer transition-all select-none',
             longPressTargetPath === item.entry.path ? 'scale-95 bg-zinc-700/80 border-zinc-600' : '',
+            menuPaths.includes(item.entry.path) ? 'menu-target' : '',
             item.entry.is_dir && dragOverPath === item.entry.path
               ? 'bg-blue-900/40 border-blue-500 ring-2 ring-blue-500/40'
               : selected.includes(item.entry.path)

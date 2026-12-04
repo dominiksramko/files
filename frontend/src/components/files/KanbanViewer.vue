@@ -252,6 +252,7 @@ function confirmDeleteCard() {
               v-model:cards="column.cards"
               :drop-target="dropColumnId === column.id"
               :cover-for="coverFor"
+              :menu-card-id="cardMenu?.cardId"
               @remove="removeColumn(column.id)"
               @open-card="openCard"
               @toggle-due-done="toggleDueDone"

@@ -311,6 +311,7 @@ const cardMenuItems = computed<ContextMenuItem[]>(() => {
                 :entry="item"
                 :news="newsFor(item)"
                 :moved-to="item.status === tab ? undefined : statusDefinition(item.status).short"
+                :class="{ 'menu-target': item.id === cardMenu?.id }"
                 @open="openedId = item.id"
                 @menu="(x, y) => { cardMenu = { x, y, id: item.id } }"
                 @episode="watchEpisode(item)"

@@ -101,10 +101,11 @@ async function open(title: string) {
   card(title).querySelector<HTMLElement>('[role="button"]')!.click()
   await settle()
 }
-// Right-clicks a card and picks from its menu.
+// Right-clicks a card, which is then marked, and picks from its menu.
 async function fromMenu(title: string, label: string) {
   card(title).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
   await settle()
+  expect(cards().filter((candidate) => candidate.classList.contains('menu-target')).map(nameOf)).toEqual([title])
   button(label).click()
   await settle()
 }

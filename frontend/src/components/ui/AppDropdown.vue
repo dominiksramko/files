@@ -5,6 +5,7 @@ let closeOpenMenu: (() => void) | null = null
 
 <script setup lang="ts">
 import { nextTick, onUnmounted, ref, shallowRef, useAttrs, watch } from 'vue'
+import { useMenuOverPage } from '@/composables/useMenuOverPage'
 import { focusableIn } from '@/composables/useModalFocus'
 import { menuPlacement } from '@/utils/menuPlacement'
 
@@ -14,12 +15,11 @@ const attrs = useAttrs()
 
 // A menu that hangs off its trigger. It is drawn over everything, placed by
 // menuPlacement: under the trigger or, with no room there, over it, scrolling
-// inside when it's long. It closes on a pick, a click elsewhere, Escape, and when
-// the page behind it scrolls or the window changes size (it would be left hanging
-// where the trigger no longer is).
-// In a modal it's drawn in the modal's card — outside it there is nothing for a
-// screen reader —, and a press elsewhere only closes the menu: it would close
-// the modal as well, with what was typed in it.
+// inside when it's long. It closes on a pick, Escape, a press elsewhere, which does
+// nothing else, and when the page behind it scrolls or the window changes size (it
+// would be left hanging where the trigger no longer is).
+// In a modal it's drawn in the modal's card: outside it there is nothing for a
+// screen reader.
 // matchWidth: at least as wide as the trigger (AppSelect's list).
 // menu: the keyboard goes through its items — opening moves the focus to the
 // first, the arrows, Home and End move it, Tab leaves, and closing gives it
@@ -79,25 +79,7 @@ function handlePick(event: MouseEvent) {
   if (dropdownRef.value?.contains(event.target as Node)) giveFocusBack()
 }
 
-function handleOutside(event: MouseEvent) {
-  if (triggerRef.value?.contains(event.target as Node)) return
-  if (dropdownRef.value?.contains(event.target as Node)) return
-  close()
-  if (modalAround()) swallowPress(event)
-}
-
-// Keeps a press from everyone else: its mousedown, and the click it ends in.
-function swallowPress(event: MouseEvent) {
-  event.preventDefault()
-  event.stopPropagation()
-  const swallowClick = (click: MouseEvent) => {
-    click.preventDefault()
-    click.stopPropagation()
-  }
-  window.addEventListener('click', swallowClick, { capture: true, once: true })
-  // Let go elsewhere, it ends in no click: the next one isn't its.
-  window.addEventListener('mouseup', () => setTimeout(() => window.removeEventListener('click', swallowClick, true)), { once: true })
-}
+useMenuOverPage({ isOpen: () => isOpen.value, parts: () => [triggerRef.value, dropdownRef.value], close })
 
 // Escape closes the open menu and nothing else: caught before the page's own
 // Escape handlers (the preview closes on it, a modal too), which don't get it.
@@ -128,7 +110,6 @@ function handleScroll(event: Event) {
 
 function listenWhileOpen(listening: boolean) {
   const change = listening ? window.addEventListener : window.removeEventListener
-  change('mousedown', handleOutside as EventListener, true)
   change('click', handlePick as EventListener, true)
   change('keydown', handleKey as EventListener, true)
   change('scroll', handleScroll, true)
@@ -157,7 +138,7 @@ defineExpose({ open, close, isOpen })
         v-if="isOpen"
         ref="dropdownRef"
         :role="menu ? 'menu' : undefined"
-        class="fixed z-[200] min-w-40 overflow-y-auto bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl py-1"
+        class="pointer-events-auto fixed z-[200] min-w-40 overflow-y-auto bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl py-1"
         :style="placement"
         @click="close"
       >

@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/utils/icons'
+import { useMenuOverPage } from '@/composables/useMenuOverPage'
 import { debounce } from '@/utils/debounce'
 import { breadcrumbTrail } from '@/utils/paths'
 
@@ -139,13 +140,7 @@ function closeDropdown() {
   dropdownOpen.value = false
 }
 
-// Close on outside click or Escape
-function handleOutside(e: MouseEvent) {
-  const target = e.target as Node
-  if (dotsBtnRef.value?.contains(target)) return
-  if (dropdownRef.value?.contains(target)) return
-  closeDropdown()
-}
+useMenuOverPage({ isOpen: () => dropdownOpen.value, parts: () => [dotsBtnRef.value, dropdownRef.value], close: closeDropdown })
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') { closeDropdown(); cancelEdit() }
@@ -191,14 +186,12 @@ function onCrumbDrop(e: DragEvent, crumb: { path: string }) {
 }
 
 onMounted(() => {
-  document.addEventListener('mousedown', handleOutside)
   document.addEventListener('keydown', handleKeydown)
   window.addEventListener('resize', handleScrollResize, { passive: true })
   window.addEventListener('scroll', handleScrollResize, { passive: true, capture: true })
 })
 
 onUnmounted(() => {
-  document.removeEventListener('mousedown', handleOutside)
   document.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', handleScrollResize)
   window.removeEventListener('scroll', handleScrollResize, { capture: true })
@@ -238,7 +231,7 @@ onUnmounted(() => {
         <div
           v-if="dropdownOpen"
           ref="dropdownRef"
-          class="fixed z-[200] min-w-[10rem] max-h-60 overflow-y-auto bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl py-1"
+          class="pointer-events-auto fixed z-[200] min-w-[10rem] max-h-60 overflow-y-auto bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl py-1"
           :style="{ top: dropdownTop + 'px', left: dropdownLeft + 'px' }"
         >
           <a

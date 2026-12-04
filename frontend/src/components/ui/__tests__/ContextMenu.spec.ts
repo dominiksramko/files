@@ -34,12 +34,19 @@ describe('ContextMenu', () => {
     expect(picked).toHaveBeenCalledOnce()
   })
 
-  it('closes on a press outside it', () => {
+  it('closes on a press outside it, which does nothing else', () => {
     const { root, closed } = mountMenu()
     root.querySelector('button')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     expect(closed).not.toHaveBeenCalled()
-    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    const openedFile = vi.fn()
+    const file = document.createElement('button')
+    file.addEventListener('mousedown', openedFile)
+    file.addEventListener('click', openedFile)
+    document.body.append(file)
+    cleanups.push(() => file.remove())
+    for (const type of ['mousedown', 'mouseup', 'click']) file.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
     expect(closed).toHaveBeenCalledOnce()
+    expect(openedFile).not.toHaveBeenCalled()
   })
 
   it('closes on Escape, which then reaches nothing behind it', () => {
@@ -60,9 +67,10 @@ describe('ContextMenu with a submenu', () => {
   afterEach(() => { vi.useRealTimers() })
 
   function mountWithSubmenu() {
+    const refreshed = vi.fn()
     const { root, picked, closed } = mountMenu((pickedFromSubmenu) => [
       { label: 'New file', submenu: [{ label: 'Text file' }, { label: 'Watchlist', action: pickedFromSubmenu }] },
-      { label: 'Refresh' },
+      { label: 'Refresh', action: refreshed },
     ])
     const labels = () => [...root.querySelectorAll('button')].map((item) => item.textContent!.trim())
     const item = (label: string) => [...root.querySelectorAll('button')].find((button) => button.textContent!.trim() === label)!
@@ -74,7 +82,7 @@ describe('ContextMenu with a submenu', () => {
       vi.advanceTimersByTime(duration)
       await nextTick()
     }
-    return { picked, closed, labels, item, pointAt, wait }
+    return { picked, refreshed, closed, labels, item, pointAt, wait }
   }
 
   const CLOSED = ['New file', 'Refresh']
@@ -113,6 +121,14 @@ describe('ContextMenu with a submenu', () => {
     await pointAt('Refresh')
     await wait(1000)
     expect(labels()).toEqual(CLOSED)
+  })
+
+  it('leaves the items of the menu it is in as they are', async () => {
+    const { item, pointAt, refreshed, closed } = mountWithSubmenu()
+    await pointAt('New file')
+    for (const type of ['mousedown', 'mouseup', 'click']) item('Refresh').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+    expect(refreshed).toHaveBeenCalledOnce()
+    expect(closed).not.toHaveBeenCalled()
   })
 
   it('closes altogether on a press outside and on Escape', async () => {

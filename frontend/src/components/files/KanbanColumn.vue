@@ -7,7 +7,8 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import KanbanCard from '@/components/files/KanbanCard.vue'
 
 // coverFor: the image shown at the top of a card (its first attached image), if any.
-defineProps<{ dropTarget?: boolean; coverFor?: (card: KanbanCardData) => string | null }>()
+// menuCardId: the card whose menu is open.
+defineProps<{ dropTarget?: boolean; coverFor?: (card: KanbanCardData) => string | null; menuCardId?: number }>()
 
 const title = defineModel<string>('title', { required: true })
 const cards = defineModel<KanbanCardData[]>('cards', { required: true })
@@ -137,6 +138,7 @@ defineExpose({ focusTitle })
           :key="card.id"
           :card="card"
           :cover-url="coverFor?.(card) ?? null"
+          :class="{ 'menu-target': card.id === menuCardId }"
           @open="emit('openCard', card)"
           @toggle-due-done="emit('toggleDueDone', card)"
           @menu="(x, y) => emit('cardMenu', card, x, y)"

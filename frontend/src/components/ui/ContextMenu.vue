@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import { useMenuOverPage } from '@/composables/useMenuOverPage'
 import type { IconName } from '@/utils/icons'
 import { debounce } from '@/utils/debounce'
 import { pointerMenuPosition, submenuPosition, type MenuPosition, type TriggerBox } from '@/utils/menuPlacement'
@@ -54,11 +55,10 @@ function pick(item: ContextMenuItem, index: number, event: Event) {
 }
 
 // ── Closing ─────────────────────────────────────────────────────────────────
-function onMousedown(event: MouseEvent) {
-  if (menuRef.value && !menuRef.value.contains(event.target as Node)) {
-    emit('close')
-  }
-}
+// A submenu closes with the menu it's in: a press on that one is none elsewhere.
+const closesByItself = !props.openedBy
+
+useMenuOverPage({ isOpen: () => closesByItself, parts: () => [menuRef.value], close: () => emit('close') })
 
 // Escape closes the menu and nothing behind it, such as a preview or a modal.
 function onKeydown(event: KeyboardEvent) {
@@ -69,8 +69,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  document.addEventListener('mousedown', onMousedown, true)
-  document.addEventListener('keydown', onKeydown)
+  if (closesByItself) document.addEventListener('keydown', onKeydown)
   const menu = menuRef.value!
   const size = menu.getBoundingClientRect()
   const windowSize = { width: window.innerWidth, height: window.innerHeight }
@@ -80,7 +79,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  document.removeEventListener('mousedown', onMousedown, true)
   document.removeEventListener('keydown', onKeydown)
   closeSubmenuSoon.cancel()
 })
@@ -89,7 +87,7 @@ onUnmounted(() => {
 <template>
   <div
     ref="menuRef"
-    class="fixed z-[70] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl py-1 min-w-44"
+    class="pointer-events-auto fixed z-[70] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl py-1 min-w-44"
     :style="{ left: position.left + 'px', top: position.top + 'px' }"
   >
     <template v-for="(item, index) in items" :key="index">

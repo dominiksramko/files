@@ -42,11 +42,15 @@ describe('AppDropdown', () => {
     await dropdown.hasClosed()
   })
 
-  it('closes on a click outside, and after picking an item', async () => {
+  it('closes on a press elsewhere, which does nothing else, and after picking an item', async () => {
     const dropdown = mountDropdown()
     await dropdown.toggle()
-    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    const openedFile = vi.fn()
+    document.body.addEventListener('click', openedFile)
+    cleanups.push(() => document.body.removeEventListener('click', openedFile))
+    for (const type of ['mousedown', 'mouseup', 'click']) document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
     await dropdown.hasClosed()
+    expect(openedFile).not.toHaveBeenCalled()
 
     await dropdown.toggle()
     document.querySelector<HTMLElement>('#item')!.click()
