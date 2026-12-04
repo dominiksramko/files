@@ -12,11 +12,13 @@ export const FILE_CONTENT_SIZE_LIMIT = 2 * 1024 * 1024 // 2 MB
 // hands it to onLoaded. When the file's mod_time changes afterwards (reported by
 // the folder watch stream) and the change isn't one of ours (see noteWritten),
 // onChangedElsewhere runs; fetchContent gets the new content.
+// readAs: the encoding to read it in, when that isn't left to the server.
 // Pair with <EditableFileState> to render the loading/error/too-large states.
 export function useFileContent(
   entry: MaybeRefOrGetter<FileEntry>,
   onLoaded: (file: VersionedContent) => void,
   onChangedElsewhere?: () => void,
+  readAs: () => string | undefined = () => undefined,
 ) {
   const loading   = ref(false)
   const loadError = ref(false)
@@ -34,7 +36,7 @@ export function useFileContent(
     loading.value = true
     fetchController = new AbortController()
     try {
-      onLoaded(await filesApi.readContent(file.path, fetchController.signal))
+      onLoaded(await filesApi.readContent(file.path, { encoding: readAs(), signal: fetchController.signal }))
       loaded = true
     } catch (err) {
       if ((err as Error).name !== 'AbortError') loadError.value = true
@@ -52,7 +54,7 @@ export function useFileContent(
   })
 
   function fetchContent(): Promise<VersionedContent> {
-    return filesApi.readContent(toValue(entry).path)
+    return filesApi.readContent(toValue(entry).path, { encoding: readAs() })
   }
 
   // Records the mod_time of our own save, so its echo from the watch stream
@@ -103,6 +105,8 @@ interface EditableFileOptions<T> {
 // or by a refused save — are merged into the editor (options.merge). Where both
 // sides changed the same thing, the local version wins. ready: the content is in
 // the editor; before that (and when it couldn't be read) nothing is saved.
+//
+// The file is saved as UTF-8, whatever it was in: anything can be typed here.
 export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: EditableFileOptions<T>) {
   const { show: showToast } = useToast()
   const merge = options.merge ?? ((base, mine, theirs) => mergeText(base, mine, theirs, 'mine'))
@@ -126,7 +130,13 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
     options.state.value = next
   }
 
+  // Saved from here, a file that can't be read completely would lose the rest.
+  function refuseUnreadable(file: VersionedContent) {
+    if (!file.exact) throw new Error('Some of this file can’t be read, so it can’t be edited here')
+  }
+
   function load(file: VersionedContent) {
+    refuseUnreadable(file)
     showContent(file.content)
     options.onLoaded?.()
     syncedVersion = file.version
@@ -137,6 +147,7 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
   // watcher then saves the merged result).
   function applyRemote(remote: VersionedContent) {
     if (remote.version === syncedVersion) return
+    refuseUnreadable(remote)
     if (!hasLocalChanges()) {
       load(remote)
       return
@@ -192,7 +203,7 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
           break
         } catch (err) {
           if (!(err instanceof EditConflictError)) throw err
-          applyRemote(err)
+          applyRemote(err.current)
         }
       }
       saveState.value = 'saved'

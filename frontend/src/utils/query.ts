@@ -7,6 +7,12 @@ export function queryString(value: LocationQuery[string] | undefined): string | 
   return first ?? ''
 }
 
+// Whether both have the same file open in the preview.
+export function samePreview(one: LocationQuery, other: LocationQuery): boolean {
+  const previewed = queryString(one.preview)
+  return !!previewed && previewed === queryString(other.preview)
+}
+
 // query with values set for keys: one left undefined is dropped, and the
 // other keys stay. For the modals that keep their state next to the file
 // browser's own keys.

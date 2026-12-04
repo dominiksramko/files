@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import hljs from 'highlight.js/lib/common'
 import type { FileEntry } from '@/types'
 import { EditConflictError, files as filesApi, type VersionedContent } from '@/utils/api'
@@ -7,22 +8,32 @@ import { useFileContent } from '@/composables/useFileContent'
 import { useToast } from '@/composables/useToast'
 import { isMarkdownFile } from '@/utils/formatters'
 import { mergeText } from '@/utils/merge'
+import { queryString } from '@/utils/query'
 import { renderMarkdown } from '@/utils/markdown'
+import { lineBreakOf, withLineBreaks } from '@/utils/text'
+import { encodingLabel, encodingOptions, tellsItself, textEncodingFrom, withTextEncoding } from '@/utils/textEncoding'
 import { escapeHtml } from '@/utils/html'
+import AppSelect from '@/components/ui/AppSelect.vue'
 import EditableFileState from '@/components/files/EditableFileState.vue'
 
 const props = defineProps<{ entry: FileEntry; initialEdit?: boolean }>()
 
 const { show: showToast } = useToast()
+const route = useRoute()
+const router = useRouter()
 
-// The file as last read or saved; textContent is what the viewer shows.
-let synced: VersionedContent = { content: '', version: '' }
-const textContent = ref<string | null>(null)
+// The encoding it's read in, when a person chose one; otherwise the server tells. The
+// URL is about the file on show, not about the ones beside it in the preview.
+const chosenEncoding = computed(() =>
+  queryString(route.query.preview) === props.entry.path ? textEncodingFrom(route.query) : undefined)
 
-function showSynced(file: VersionedContent) {
-  synced = file
-  textContent.value = file.content
+function readAs(encoding: string | undefined) {
+  router.replace({ query: withTextEncoding(route.query, encoding) })
 }
+
+// The file as last read or saved: what the viewer shows.
+const synced = shallowRef<VersionedContent | null>(null)
+const textContent = computed(() => synced.value?.content ?? null)
 
 // Set when the file changes elsewhere during an edit; saving then merges.
 const changedElsewhere = ref(false)
@@ -36,34 +47,48 @@ const {
 } = useFileContent(
   () => props.entry,
   (file) => {
-    showSynced(file)
+    synced.value = file
     if (props.initialEdit) startEdit()
   },
   () => {
     if (editing.value) changedElsewhere.value = true
     else reloadContent()
   },
+  () => chosenEncoding.value,
 )
 
+let reloads = 0
 async function reloadContent() {
+  const reload = ++reloads
   try {
-    showSynced(await fetchContent())
+    const file = await fetchContent()
+    // Another encoding was chosen meanwhile, or it's being edited by now.
+    if (reload === reloads && !editing.value) synced.value = file
   } catch (err) {
     showToast((err as Error).message, 'error')
   }
 }
 
+watch(chosenEncoding, () => { if (synced.value && !editing.value) reloadContent() })
+
 // ── Edit mode ─────────────────────────────────────────────────────────────
 const editing     = ref(false)
-const editContent = ref('')
+const editContent = ref('') // with \n for every line break, as a text box has it
 const saving      = ref(false)
 const saveError   = ref('')
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
-let editBase: VersionedContent = synced // the version the edit started from
+const editBase    = shallowRef<VersionedContent | null>(null) // the version the edit started from
+
+// Saved in the encoding the file is in, unless another one is chosen.
+const chosenSaveEncoding = ref<string | null>(null)
+const saveEncoding = computed(() => chosenSaveEncoding.value ?? editBase.value?.encoding ?? 'utf-8')
 
 async function startEdit() {
-  editBase = synced
-  editContent.value = synced.content
+  const file = synced.value
+  if (!file?.exact) return
+  editBase.value = file
+  editContent.value = withLineBreaks(file.content, '\n')
+  chosenSaveEncoding.value = null
   saveError.value = ''
   changedElsewhere.value = false
   editing.value = true
@@ -78,36 +103,43 @@ function cancelEdit() {
   changedElsewhere.value = false
 }
 
-// Saves against the version the edit started from. If the file changed
-// elsewhere since, the edit is merged with it: cleanly merged changes are saved
-// straight away; where both changed the same lines, both versions go into the
-// editor between conflict markers for the user to resolve and save again.
+// Saves against the version the edit started from, with that one's line breaks. If
+// the file changed elsewhere since, the edit is merged with it: cleanly merged changes
+// are saved straight away; where both changed the same lines, both versions go into
+// the editor between conflict markers for the user to resolve and save again.
 async function save() {
+  if (!editBase.value) return
   saving.value = true
   saveError.value = ''
-  let content = editContent.value
+  let edited = editContent.value
   let merged = false
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
+      const base: VersionedContent = editBase.value
+      const content = withLineBreaks(edited, lineBreakOf(base.content))
+      const encoding = saveEncoding.value
       try {
-        const saved = await filesApi.writeContent(props.entry.path, content, editBase.version)
+        const saved = await filesApi.writeContent(props.entry.path, content, base.version, { encoding, readAs: chosenEncoding.value })
         noteWritten(saved.mod_time)
-        showSynced({ content, version: saved.version })
+        synced.value = { content, version: saved.version, encoding, exact: true }
         editing.value = false
         changedElsewhere.value = false
+        // In another encoding than before, it has to be read as that from now on.
+        if (encoding !== base.encoding) readAs(tellsItself(encoding) ? undefined : encoding)
         if (merged) showToast('Merged with changes made elsewhere', 'info')
         return
       } catch (err) {
         if (!(err instanceof EditConflictError)) throw err
-        const result = mergeText(editBase.content, content, err.content, 'markers')
-        editBase = { content: err.content, version: err.version }
+        if (!err.current.exact) throw new Error('The file was changed elsewhere, and some of it can’t be read any more')
+        const result = mergeText(withLineBreaks(base.content, '\n'), edited, withLineBreaks(err.current.content, '\n'), 'markers')
+        editBase.value = err.current
         changedElsewhere.value = false
         if (result.conflicts) {
           editContent.value = result.text
           showToast('This file was changed elsewhere in the same places — keep what you want between the markers, then save again', 'error')
           return
         }
-        content = result.text
+        edited = result.text
         merged = true
       }
     }
@@ -142,13 +174,15 @@ function highlightCode(raw: string | null): string {
 </script>
 
 <template>
+  <!-- Escape doesn't close the preview over what is being typed, wherever the focus is -->
   <div
     class="self-stretch w-full min-w-0 flex flex-col"
     @click.stop
+    @keydown.escape="editing && $event.stopPropagation()"
   >
     <!-- Toolbar: only shown when content is ready -->
     <div
-      v-if="textContent !== null && !textTooLarge"
+      v-if="synced && !textTooLarge"
       class="shrink-0 flex items-center flex-wrap gap-x-2 gap-y-1 px-4 py-1.5 border-b border-zinc-800/60"
       @click.stop
     >
@@ -165,13 +199,41 @@ function highlightCode(raw: string | null): string {
       </template>
       <button
         v-else
-        class="px-3 py-1.5 text-xs text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors"
+        class="px-3 py-1.5 text-xs text-zinc-400 rounded-lg transition-colors enabled:hover:text-white enabled:hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed"
+        :disabled="!synced.exact"
         @click="startEdit"
       >Edit</button>
-      <span v-if="saveError" class="text-xs text-red-400">{{ saveError }}</span>
-      <span v-else-if="editing && changedElsewhere" class="text-xs text-amber-400">
-        Changed elsewhere — saving will merge your edits with it
-      </span>
+      <!-- On a phone in a line of its own -->
+      <p class="order-last min-w-0 basis-full text-xs sm:order-none sm:flex-1 sm:basis-0">
+        <span v-if="saveError" class="text-red-400">{{ saveError }}</span>
+        <span v-else-if="editing && changedElsewhere" class="text-amber-400">Changed elsewhere — saving will merge your edits with it</span>
+        <span v-else-if="!editing && !synced.exact" class="text-amber-400">Some of this can’t be read as {{ encodingLabel(synced.encoding) }}, so it can’t be edited. Try another encoding.</span>
+      </p>
+      <!-- One place for both: what it's read as and, while it's edited, saved as -->
+      <div class="ml-auto flex shrink-0 items-center gap-2">
+        <span class="hidden text-xs text-zinc-400 sm:block">{{ editing ? 'Save as' : 'Read as' }}</span>
+        <div class="w-40 sm:w-72">
+          <AppSelect
+            v-if="editing"
+            key="save"
+            :model-value="saveEncoding"
+            :options="encodingOptions('save', saveEncoding)"
+            :disabled="saving"
+            align="right"
+            aria-label="Save as"
+            @update:model-value="chosenSaveEncoding = String($event)"
+          />
+          <AppSelect
+            v-else
+            key="read"
+            :model-value="synced.encoding"
+            :options="encodingOptions('read', synced.encoding)"
+            align="right"
+            aria-label="Read as"
+            @update:model-value="readAs(String($event))"
+          />
+        </div>
+      </div>
     </div>
 
     <!-- Content area -->

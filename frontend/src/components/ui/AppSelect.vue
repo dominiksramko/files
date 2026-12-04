@@ -9,7 +9,9 @@ defineOptions({ inheritAttrs: false })
 // A select drawn by the app, not the browser: a button that shows the chosen
 // option and opens the list of them (AppDropdown: over everything, upwards
 // when there's no room below). Other attributes — class, aria-label — go to
-// the button.
+// the button. The list is as wide as its options need, from the button's left edge
+// on; align="right" for a narrow button at the right of the page, where they would
+// be cut short.
 //
 // From the keyboard it works as ARIA describes a select-only combobox. The
 // button keeps the focus the whole time (so a modal's focus trap is none the
@@ -22,6 +24,7 @@ const props = defineProps<{
   modelValue: string | number
   options: { label: string; value: string | number }[]
   disabled?: boolean
+  align?: 'left' | 'right'
 }>()
 
 const emit = defineEmits<{
@@ -142,7 +145,7 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <AppDropdown ref="dropdown" match-width class="w-full min-w-0">
+  <AppDropdown ref="dropdown" match-width :align="align" class="w-full min-w-0">
     <template #trigger>
       <button
         type="button"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { queryString, withKeys } from '@/utils/query'
+import { queryString, samePreview, withKeys } from '@/utils/query'
 
 describe('queryString', () => {
   it('reads a key, telling a bare key from a missing one', () => {
@@ -11,6 +11,14 @@ describe('queryString', () => {
   it('takes the first of a repeated key', () => {
     expect(queryString(['one', 'two'])).toBe('one')
     expect(queryString([null])).toBe('')
+  })
+})
+
+describe('samePreview', () => {
+  it('tells whether the same file is open in both', () => {
+    expect(samePreview({ preview: 'a.txt', path: 'x' }, { preview: 'a.txt' })).toBe(true)
+    expect(samePreview({ preview: 'a.txt' }, { preview: 'b.txt' })).toBe(false)
+    expect(samePreview({}, {})).toBe(false)
   })
 })
 

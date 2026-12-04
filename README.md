@@ -28,7 +28,7 @@ More screenshots in the [`screenshots/`](screenshots/) folder.
 - **Subtitles** — SRT, VTT, ASS, SSA files next to the video, plus embedded subtitle tracks
 - **Audio** — MP3, OGG, OGA, Opus, WebA, WAV, FLAC, AAC, M4A, plus WMA, AIFF, APE, WavPack, MKA, AC3, AMR, CAF (transcoded server-side to AAC)
 - **PDF** — inline viewer with fallback for mobile
-- **Text / Code** — plain text, Markdown, JSON, XML, HTML, CSS, JS, and more
+- **Text / Code** — plain text, Markdown, JSON, XML, HTML, CSS, JS, and more; files in older encodings (Windows, DOS, UTF-16, …) are recognised, can be read as another one, and are saved in their own or the one you choose
 - **Todo lists** — `.todo` files open in a checklist editor
 - **Kanban boards** — `.kanban` files open as a drag-and-drop board (see below)
 - **Watchlists** — `.watchlist` files track what you're watching, want to watch and have watched (see below)

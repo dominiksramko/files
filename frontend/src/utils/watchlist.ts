@@ -5,7 +5,7 @@ import { shortDate, todayIso } from '@/utils/dates'
 import { collectLabels, hasLabel } from '@/utils/labels'
 import { adoptIds, mergeText, type MergeResult } from '@/utils/merge'
 import { ENTRY_RE, INDENTED_RE, indentedLines, SECTION_RE, withoutOuterBlankLines } from '@/utils/outline'
-import { queryString, withKeys } from '@/utils/query'
+import { queryString, samePreview, withKeys } from '@/utils/query'
 import { normalizeLineBreaks, singleLine } from '@/utils/text'
 
 // .watchlist files are plain text, so they stay readable and editable by hand:
@@ -120,9 +120,7 @@ export function withWatchTab(query: LocationQuery, tab: WatchStatus | null): Loc
 // in the preview: the tab belongs to that file, and moving to another one (or
 // closing the preview) starts from the default again.
 export function keepWatchTab(next: LocationQuery, current: LocationQuery): LocationQuery {
-  const previewed = queryString(next.preview)
-  const sameFile = previewed !== undefined && previewed === queryString(current.preview)
-  return withWatchTab(next, sameFile ? watchTabFrom(current) : null)
+  return withWatchTab(next, samePreview(next, current) ? watchTabFrom(current) : null)
 }
 
 // The title whose details are open in the URL: named as in the file, with its

@@ -50,7 +50,7 @@ async function openList(lines: string[], { lookup, found = [], url = '/', failsT
   const file = reactive({ name: 'shows.watchlist', path: 'shows.watchlist', is_dir: false, size: 1, mod_time: 'at 1', mime: 'text/plain', has_thumb: false } as FileEntry)
   vi.spyOn(api.files, 'readContent').mockImplementation(async () => {
     if (failsToRead) throw new Error('gone')
-    return { content: disk.content, version: String(disk.version) }
+    return { content: disk.content, version: String(disk.version), encoding: 'utf-8', exact: true }
   })
   const write = vi.spyOn(api.files, 'writeContent').mockImplementation((async (_path: string, content: string) => {
     if (failsToWrite) throw new Error('read only')

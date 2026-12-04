@@ -32,14 +32,12 @@ export class PasswordRequiredError extends Error {}
 export class ScanNeededError extends Error {}
 
 // A versioned save was refused because the file changed since the version it
-// was based on; carries the file's current content and version for merging.
+// was based on; carries the file as it is now, for merging.
 export class EditConflictError extends Error {
-  content: string
-  version: string
-  constructor(content: string, version: string) {
+  current: VersionedContent
+  constructor(current: VersionedContent) {
     super('File was changed elsewhere')
-    this.content = content
-    this.version = version
+    this.current = current
   }
 }
 
@@ -51,6 +49,10 @@ const KEEPALIVE_BYTES = 60_000
 export interface VersionedContent {
   content: string
   version: string
+  encoding: string // what it was read as (utils/textEncoding.ts)
+  // Whether saving it in that gives the same bytes again. If not, some of it can't be
+  // read and would be lost: never save it then.
+  exact: boolean
 }
 
 // Called whenever the server answers 401: the session has ended (expired,
@@ -98,9 +100,11 @@ async function request<T>(
   return res.json() as Promise<T>
 }
 
-function qs(params: Record<string, string>): string {
-  const p = new URLSearchParams(params)
-  return p.toString() ? '?' + p.toString() : ''
+// What is undefined is left out.
+function qs(params: Record<string, string | undefined>): string {
+  const given = Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)
+  const query = new URLSearchParams(given).toString()
+  return query ? '?' + query : ''
 }
 
 // --- Auth ---
@@ -168,8 +172,9 @@ export const files = {
   extract: (path: string, dest?: string, password?: string, conflictMode: ConflictMode = 'error') =>
     request<{ message: string }>('POST', '/files/extract', { path, dest, password, conflict_mode: conflictMode }),
 
-  readContent: (path: string, signal?: AbortSignal): Promise<VersionedContent> =>
-    fetch(`${BASE}/files/content?path=${encodeURIComponent(path)}`, {
+  // encoding: what to read it as, when that isn't left to the server.
+  readContent: (path: string, { encoding, signal }: { encoding?: string; signal?: AbortSignal } = {}): Promise<VersionedContent> =>
+    fetch(`${BASE}/files/content${qs({ path, encoding })}`, {
       cache: 'no-store',
       signal,
     }).then(async (res) => {
@@ -178,16 +183,23 @@ export const files = {
         const err = await res.json().catch(() => ({ error: res.statusText }))
         throw new Error(err.error ?? res.statusText)
       }
-      return { content: await res.text(), version: (res.headers.get('ETag') ?? '').replace(/"/g, '') }
+      return {
+        content: await res.text(),
+        version: (res.headers.get('ETag') ?? '').replace(/"/g, ''),
+        encoding: res.headers.get('X-Text-Encoding') ?? 'utf-8',
+        exact: res.headers.get('X-Text-Exact') === 'true',
+      }
     }),
 
   // With baseVersion the save only goes through if the file is still at that
   // version, otherwise it throws EditConflictError; without it, it overwrites.
   // Create new files with fileops.create, which never overwrites.
+  // encoding: what to save it in (default UTF-8). readAs: what the editor had it read
+  // as, for what a refused save says the file is now.
   // keepalive: goes through even when the page is closed right after — for
   // small files, as browsers take no more than 64 KB that way.
-  writeContent: (path: string, content: string, baseVersion?: string) =>
-    fetch(`${BASE}/files/content?path=${encodeURIComponent(path)}`, {
+  writeContent: (path: string, content: string, baseVersion?: string, { encoding, readAs }: { encoding?: string; readAs?: string } = {}) =>
+    fetch(`${BASE}/files/content${qs({ path, encoding, read_as: readAs })}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
@@ -199,7 +211,7 @@ export const files = {
       noteStatus(res.status)
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }))
-        if (res.status === 412) throw new EditConflictError(err.content ?? '', err.version ?? '')
+        if (res.status === 412) throw new EditConflictError({ content: err.content, version: err.version, encoding: err.encoding, exact: err.exact })
         throw new Error(err.error ?? res.statusText)
       }
       return res.json() as Promise<{ version: string; mod_time: string }>

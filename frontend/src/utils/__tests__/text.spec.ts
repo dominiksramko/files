@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeLineBreaks, singleLine } from '@/utils/text'
+import { lineBreakOf, normalizeLineBreaks, singleLine, withLineBreaks } from '@/utils/text'
 
 describe('normalizeLineBreaks', () => {
   it.each([
@@ -20,6 +20,24 @@ describe('normalizeLineBreaks', () => {
 
   it('leaves text without line breaks, and other whitespace, as it is', () => {
     expect(normalizeLineBreaks('one\ttwo\u00a0three\n')).toBe('one\ttwo\u00a0three\n')
+  })
+})
+
+describe('lineBreakOf', () => {
+  it('finds the line break a text uses, or uses most', () => {
+    expect(['', 'one', 'one\ntwo', 'one\r\ntwo\r\n', 'one\rtwo', 'one\r\ntwo\r\nthree\n', 'one\ntwo\nthree\r\n'].map(lineBreakOf))
+      .toEqual(['\n', '\n', '\n', '\r\n', '\r', '\r\n', '\n'])
+  })
+})
+
+describe('withLineBreaks', () => {
+  it('breaks every line the same way, and back', () => {
+    expect(withLineBreaks('one\r\n\r\ntwo\rthree\n', '\n')).toBe('one\n\ntwo\nthree\n')
+    expect(withLineBreaks('one\n\ntwo\nthree\n', '\r\n')).toBe('one\r\n\r\ntwo\r\nthree\r\n')
+  })
+
+  it('leaves what only looks like one, which a text box keeps too', () => {
+    expect(withLineBreaks('one\u2028two\u0085', '\n')).toBe('one\u2028two\u0085')
   })
 })
 

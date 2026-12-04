@@ -31,8 +31,10 @@ type savedContent struct {
 }
 
 type refusedSave struct {
-	Content string `json:"content"`
-	Version string `json:"version"`
+	Content  string `json:"content"`
+	Version  string `json:"version"`
+	Encoding string `json:"encoding"`
+	Exact    bool   `json:"exact"`
 }
 
 func TestContentVersion(t *testing.T) {
@@ -62,6 +64,76 @@ func TestReadContentRejects(t *testing.T) {
 	assertStatus(t, serve(handler, annRoot, readContentRequest("../anna/secret.txt")), http.StatusBadRequest)
 	assertStatus(t, serve(handler, annRoot, readContentRequest("docs")), http.StatusBadRequest)
 	assertStatus(t, serve(handler, annRoot, readContentRequest("missing.txt")), http.StatusNotFound)
+}
+
+// withQuery adds parameters to a request's address.
+func withQuery(request *http.Request, parameters string) *http.Request {
+	request.URL.RawQuery += "&" + parameters
+	return request
+}
+
+// A text from an old Windows program: "Andr\xE9" is "André" in its encoding.
+func TestContentInAnotherEncoding(t *testing.T) {
+	annRoot, _ := newUserFolders(t)
+	path := filepath.Join(annRoot, "old.txt")
+	const onDisk = "Andr\xE9, 5 \x80\r\n"
+	if err := os.WriteFile(path, []byte(onDisk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewFilesHandler(nil, "")
+	read := func(parameters string) *httptest.ResponseRecorder {
+		return serve(handler.ReadContent, annRoot, withQuery(readContentRequest("old.txt"), parameters))
+	}
+	assertRead := func(response *httptest.ResponseRecorder, content, encoding, exact string) {
+		t.Helper()
+		assertStatus(t, response, http.StatusOK)
+		header := response.Header()
+		if response.Body.String() != content || header.Get("X-Text-Encoding") != encoding || header.Get("X-Text-Exact") != exact {
+			t.Errorf("got %q as %s, exact %s", response.Body.String(), header.Get("X-Text-Encoding"), header.Get("X-Text-Exact"))
+		}
+	}
+	detected := read("")
+	assertRead(detected, "André, 5 €\r\n", "windows-1252", "true")
+	assertRead(read("encoding=windows-1251"), "Andrй, 5 Ђ\r\n", "windows-1251", "true")
+	assertRead(read("encoding=utf-8"), "Andr\uFFFD, 5 \uFFFD\r\n", "utf-8", "false")
+	assertStatus(t, read("encoding=klingon"), http.StatusBadRequest)
+
+	save := func(content, version, parameters string) *httptest.ResponseRecorder {
+		return serve(handler.WriteContent, annRoot, withQuery(writeContentRequest("old.txt", content, version), parameters))
+	}
+	version := strings.Trim(detected.Header().Get("ETag"), `"`)
+
+	// What can't be written leaves the file as it is.
+	refused := save("André, často", version, "encoding=windows-1252")
+	assertStatus(t, refused, http.StatusUnprocessableEntity)
+	if !strings.Contains(refused.Body.String(), "č") {
+		t.Errorf("doesn't say which character: %s", refused.Body.String())
+	}
+	assertStatus(t, save("x", version, "encoding=klingon"), http.StatusBadRequest)
+	assertStatus(t, save("Andr\xE9", version, "encoding=windows-1252"), http.StatusBadRequest)
+	assertFileContent(t, path, onDisk)
+
+	// Saved in its own encoding, only what was typed is different.
+	response := save("André, 5 €\r\nñ\r\n", version, "encoding=windows-1252")
+	assertStatus(t, response, http.StatusOK)
+	assertFileContent(t, path, onDisk+"\xF1\r\n")
+	saved := decodeResponse[savedContent](t, response)
+	if saved.Version != contentVersion([]byte(onDisk+"\xF1\r\n")) {
+		t.Error("the version isn't that of what's on disk")
+	}
+
+	// A refused save says what the file is now, read as the editor reads it.
+	stale := save("x", version, "encoding=windows-1252&read_as=windows-1251")
+	assertStatus(t, stale, http.StatusPreconditionFailed)
+	if got, want := decodeResponse[refusedSave](t, stale), (refusedSave{"Andrй, 5 Ђ\r\nс\r\n", saved.Version, "windows-1251", true}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+
+	// Saved without one, it becomes UTF-8.
+	assertStatus(t, save("André, často", saved.Version, "read_as=windows-1252"), http.StatusOK)
+	assertFileContent(t, path, "André, často")
+	assertStatus(t, save("é", "", "encoding=utf-16le-bom"), http.StatusOK)
+	assertFileContent(t, path, "\xFF\xFE\xE9\x00")
 }
 
 func TestWriteContentOnCurrentVersion(t *testing.T) {
@@ -146,6 +218,8 @@ func TestWriteContentRejects(t *testing.T) {
 	assertStatus(t, serve(handler, annRoot, writeContentRequest("../anna/secret.txt", "x", "")), http.StatusBadRequest)
 	assertStatus(t, serve(handler, annRoot, writeContentRequest("docs", "x", "")), http.StatusBadRequest)
 	assertStatus(t, serve(handler, annRoot, writeContentRequest("big.txt", strings.Repeat("x", maxEditableSize+1), "")), http.StatusRequestEntityTooLarge)
+	// Not too large as it's sent, but as it would be written.
+	assertStatus(t, serve(handler, annRoot, withQuery(writeContentRequest("big.txt", strings.Repeat("x", maxEditableSize/2+1), ""), "encoding=utf-16le")), http.StatusRequestEntityTooLarge)
 	assertUnchanged(t, annRoot, annaRoot)
 	assertMissing(t, filepath.Join(annRoot, "big.txt"))
 }

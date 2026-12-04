@@ -1,5 +1,5 @@
 import type { LocationQuery } from 'vue-router'
-import { queryString, withKeys } from '@/utils/query'
+import { queryString, samePreview, withKeys } from '@/utils/query'
 
 // What is opened in a viewer (a kanban card, a watchlist title) is named in the
 // URL by what it's called, as its id isn't in the file: ?card=Fix+login, adding
@@ -45,6 +45,6 @@ export function withLocator(query: LocationQuery, key: string, locator: Locator 
 // what previous has open kept while it shows the same file, in its own view (not
 // as text), and without it otherwise.
 export function withLocatorKept(query: LocationQuery, previous: LocationQuery, key: string): LocationQuery {
-  const sameFile = !!query.preview && query.preview === previous.preview && query.view === undefined
+  const sameFile = samePreview(query, previous) && query.view === undefined
   return withLocator(query, key, sameFile ? locatorFrom(previous, key) : null)
 }

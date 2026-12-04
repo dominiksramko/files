@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -13,13 +14,16 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
 	"files/internal/media"
+	"files/internal/textencoding"
 	"files/internal/thumbs"
 	"files/internal/userfs"
 )
@@ -299,9 +303,12 @@ func contentVersion(data []byte) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// GET /api/v1/files/content?path=
-// Returns the file's text with its version in the ETag header; editors send that
-// version back as If-Match when saving.
+// GET /api/v1/files/content?path=&encoding=
+// Returns the file's text as UTF-8, with its version in the ETag header; editors send
+// that version back as If-Match when saving. encoding: what to read it as, when it
+// isn't what it seems to be in. X-Text-Encoding says what it was read as, and
+// X-Text-Exact whether saving it in that gives the same bytes again: if not, some of
+// it can't be read and would be lost.
 func (h *FilesHandler) ReadContent(c *gin.Context) {
 	fsys, name, ok := requestFolderName(c, c.Query("path"))
 	if !ok {
@@ -331,17 +338,26 @@ func (h *FilesHandler) ReadContent(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	text, err := textencoding.Decode(data, c.Query("encoding"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	setUserFileHeaders(c, name)
 	c.Header("ETag", `"`+contentVersion(data)+`"`)
+	c.Header("X-Text-Encoding", text.Encoding)
+	c.Header("X-Text-Exact", strconv.FormatBool(text.Exact))
 	c.Header("Cache-Control", "no-store")
-	c.Data(http.StatusOK, "text/plain; charset=utf-8", data)
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(text.Content))
 }
 
-// PUT /api/v1/files/content?path=   body: raw file content
+// PUT /api/v1/files/content?path=&encoding=&read_as=   body: the text, as UTF-8
+// encoding: what to write the file in (default UTF-8); 422 when the text has a
+// character that encoding has no place for.
 // With an If-Match header (the version the edit is based on), the write only
 // happens if the file is still at that version; otherwise 412 with the file's
-// current content and version, so the client can merge and retry. Without
-// If-Match the file is overwritten.
+// current content and version, so the client can merge and retry — read as GET
+// would with read_as as its encoding. Without If-Match the file is overwritten.
 // Responds with the new version and mod_time; with 507 when it adds a lot and the
 // user has no room for that.
 func (h *FilesHandler) WriteContent(c *gin.Context) {
@@ -364,11 +380,28 @@ func (h *FilesHandler) WriteContent(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	if int64(len(body)) > maxEditableSize {
+	if len(body) > maxEditableSize {
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "content too large"})
 		return
 	}
-	if growth := int64(len(body)) - currentSize; growth > maxUncountedGrowth {
+	if !utf8.Valid(body) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "the text must be sent as UTF-8"})
+		return
+	}
+	data, err := textencoding.Encode(string(body), c.DefaultQuery("encoding", textencoding.UTF8))
+	if errors.Is(err, textencoding.ErrUnknown) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+		return
+	}
+	if len(data) > maxEditableSize {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "content too large"})
+		return
+	}
+	if growth := int64(len(data)) - currentSize; growth > maxUncountedGrowth {
 		if err := storageRoomOf(c, fsys).take(growth); err != nil {
 			respondWriteError(c, err)
 			return
@@ -389,16 +422,23 @@ func (h *FilesHandler) WriteContent(c *gin.Context) {
 			return
 		}
 		if currentVersion := contentVersion(current); currentVersion != baseVersion {
+			text, err := textencoding.Decode(current, c.Query("read_as"))
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
 			c.JSON(http.StatusPreconditionFailed, gin.H{
-				"error":   "file was changed elsewhere",
-				"content": string(current),
-				"version": currentVersion,
+				"error":    "file was changed elsewhere",
+				"content":  text.Content,
+				"version":  currentVersion,
+				"encoding": text.Encoding,
+				"exact":    text.Exact,
 			})
 			return
 		}
 	}
 
-	if err := writeFileAtomically(fsys, name, body); err != nil {
+	if err := writeFileAtomically(fsys, name, data); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -408,7 +448,7 @@ func (h *FilesHandler) WriteContent(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"version": contentVersion(body), "mod_time": info.ModTime()})
+	c.JSON(http.StatusOK, gin.H{"version": contentVersion(data), "mod_time": info.ModTime()})
 }
 
 // writeFileAtomically replaces the content of the file name: it writes a

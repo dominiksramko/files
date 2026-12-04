@@ -221,7 +221,26 @@ describe('titles', () => {
   })
 })
 
+describe('files.readContent', () => {
+  it('says what the text was read as, and whether all of it could be', async () => {
+    const fetchMock = vi.fn(async () => new Response('André', { headers: { ETag: '"v1"', 'X-Text-Encoding': 'windows-1250', 'X-Text-Exact': 'true' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await files.readContent('old & new.txt', { encoding: 'windows-1250' })).toEqual({ content: 'André', version: 'v1', encoding: 'windows-1250', exact: true })
+    await files.readContent('a.txt')
+    expect((fetchMock.mock.calls as unknown as [string][]).map(([url]) => url))
+      .toEqual(['/api/v1/files/content?path=old+%26+new.txt&encoding=windows-1250', '/api/v1/files/content?path=a.txt'])
+  })
+})
+
 describe('files.writeContent', () => {
+  it('says what to save it in, and hands on what the file is now when it changed', async () => {
+    const current = { content: 'theirs', version: 'v2', encoding: 'windows-1250', exact: true }
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'changed', ...current }), { status: 412 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(files.writeContent('a.txt', 'mine', 'v1', { encoding: 'utf-8', readAs: 'windows-1250' })).rejects.toMatchObject({ current })
+    expect((fetchMock.mock.calls as unknown as [string][])[0]![0]).toBe('/api/v1/files/content?path=a.txt&encoding=utf-8&read_as=windows-1250')
+  })
+
   it('lets a small file through when the page is closed right after, where browsers allow it', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ version: 'v2', mod_time: '' })))
     vi.stubGlobal('fetch', fetchMock)

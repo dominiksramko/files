@@ -4,10 +4,11 @@ import { createApp, defineComponent, nextTick, onMounted, ref, type Ref } from '
 import type { FileEntry } from '@/types'
 import { RETRY_SAVE_MS, SAVED_SHOWN_MS, useEditableFile } from '@/composables/useFileContent'
 import { useToast } from '@/composables/useToast'
-import { EditConflictError, files as filesApi } from '@/utils/api'
+import { EditConflictError, files as filesApi, type VersionedContent } from '@/utils/api'
 
 const AUTO_SAVE_MS = 800
 const SAVED = { version: 'v2', mod_time: '2026-01-01T00:00:01Z' } as Awaited<ReturnType<typeof filesApi.writeContent>>
+const readAs = (content: string, version: string, exact = true): VersionedContent => ({ content, version, encoding: 'utf-8', exact })
 const cleanups: (() => void)[] = []
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -20,7 +21,7 @@ afterEach(() => {
 // An editor over a file that says "first", loaded and ready.
 async function openEditor(options: Partial<Parameters<typeof useEditableFile<string>>[1]> = {}) {
   const entry = { path: 'notes.todo', name: 'notes.todo', size: 5, mod_time: '2026-01-01T00:00:00Z' } as FileEntry
-  vi.spyOn(filesApi, 'readContent').mockResolvedValue({ content: 'first', version: 'v1' })
+  vi.spyOn(filesApi, 'readContent').mockResolvedValue(readAs('first', 'v1'))
   const state = ref('')
   let saveLabel!: Readonly<Ref<string>>
   let ready!: Readonly<Ref<boolean>>
@@ -160,11 +161,35 @@ describe('useEditableFile', () => {
     expect([failed.loadError.value, failed.ready.value]).toEqual([true, false])
   })
 
+  it('saves nothing over what it can’t read completely', async () => {
+    const { toast } = useToast()
+    const { state, saveLabel } = await openEditor()
+    const write = vi.spyOn(filesApi, 'writeContent').mockRejectedValue(new EditConflictError(readAs('first \uFFFD', 'v2', false)))
+    state.value = 'mine'
+    await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS)
+    expect(write).toHaveBeenCalledExactlyOnceWith('notes.todo', 'mine', 'v1')
+    expect([state.value, saveLabel.value]).toEqual(['mine', 'Not saved'])
+    expect(toast.value!.message).toContain('can’t be read')
+
+    vi.spyOn(filesApi, 'readContent').mockResolvedValue(readAs('\uFFFD', 'v1', false))
+    let editor!: ReturnType<typeof useEditableFile>
+    const app = createApp(defineComponent({
+      setup() {
+        editor = useEditableFile({ path: 'x', name: 'x', size: 1, mod_time: '' } as FileEntry, { state: ref(''), parse: String, serialize: String })
+        return () => null
+      },
+    }))
+    app.mount(document.createElement('div'))
+    cleanups.push(() => app.unmount())
+    await vi.advanceTimersByTimeAsync(0)
+    expect([editor.loadError.value, editor.ready.value]).toEqual([true, false])
+  })
+
   it('puts two edits together the way its format asks for', async () => {
     const merge = vi.fn((base: string, mine: string, theirs: string) => ({ text: `${base}+${mine}+${theirs}`, conflicts: 0 }))
     const { state } = await openEditor({ merge })
     const write = vi.spyOn(filesApi, 'writeContent')
-      .mockRejectedValueOnce(new EditConflictError('theirs', 'v2'))
+      .mockRejectedValueOnce(new EditConflictError(readAs('theirs', 'v2')))
       .mockResolvedValue({ version: 'v3', mod_time: '2026-01-01T00:00:01Z' } as Awaited<ReturnType<typeof filesApi.writeContent>>)
     state.value = 'mine'
     await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS)
