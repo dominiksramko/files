@@ -77,7 +77,7 @@ func main() {
 	authMiddleware := middleware.Auth(sessionStore)
 	adminOnly := middleware.AdminOnly()
 
-	api := r.Group("/api/v1", middleware.SameOrigin())
+	api := r.Group("/api/v1", middleware.SameOrigin(), middleware.LimitBody(maxBodyBytes, "/api/v1/files/upload", "/api/v1/files/content"))
 	{
 		// Public
 		api.POST("/auth/login", authH.Login)
@@ -188,6 +188,10 @@ func main() {
 	}
 	log.Printf("stopped")
 }
+
+// maxBodyBytes is the most a request may hold, uploads and edited files apart:
+// enough to name a hundred thousand files.
+const maxBodyBytes = 16 << 20
 
 // titleLookup returns the lookup .watchlist files search titles with, or nil
 // (titles are typed by hand) when the server has no TMDB key.

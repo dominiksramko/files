@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -224,6 +226,23 @@ func loginFrom(t *testing.T, router http.Handler, address, username, password st
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	return recorder
+}
+
+// Nobody has to be logged in to send one: a name of hundreds of megabytes filled
+// the memory, and the log.
+func TestLoginTakesNoMoreThanANameAndAPassword(t *testing.T) {
+	db := testutil.OpenDB(t)
+	testutil.CreateUser(t, db, "ann", false, "")
+	router := sessionRouter(db)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	assertStatus(t, loginFrom(t, router, "203.0.113.9", strings.Repeat("a", 10<<20), "wrong"), http.StatusBadRequest)
+	if logged.Len() > 1000 {
+		t.Errorf("%d bytes were logged", logged.Len())
+	}
+	// As long as names and passwords get.
+	assertStatus(t, loginFrom(t, router, "203.0.113.9", "ann", strings.Repeat("ž", 500)), http.StatusUnauthorized)
 }
 
 func TestLoginLimitsFailedAttempts(t *testing.T) {

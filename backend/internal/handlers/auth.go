@@ -34,6 +34,9 @@ func NewAuthHandler(db *sql.DB, sessionStore *sessions.Store, secret string) *Au
 	return &AuthHandler{db: db, sessions: sessionStore, limiter: loginlimit.New(), browsers: loginlimit.NewBrowsers(secret)}
 }
 
+// maxLoginBytes is the most a login request may hold: a name and a password.
+const maxLoginBytes = 4 << 10
+
 // knownBrowserCookie marks a browser that has logged in as a user before
 // (loginlimit.Browsers). It logs nobody in and outlives the session, so that
 // nobody guessing passwords elsewhere can keep its user from logging in again.
@@ -67,6 +70,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		Username string `json:"username" binding:"required"`
 		Password string `json:"password" binding:"required"`
 	}
+	// Anybody can send this, and the name is kept (to count attempts) and logged.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxLoginBytes)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "username and password required"})
 		return

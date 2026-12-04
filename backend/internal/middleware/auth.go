@@ -3,6 +3,7 @@ package middleware
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,6 +98,19 @@ func SameOrigin() gin.HandlerFunc {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "request from another site refused"})
 				return
 			}
+		}
+		c.Next()
+	}
+}
+
+// LimitBody keeps a request's body to limit bytes: reading more fails. JSON is
+// read into memory as a whole, so without a limit one request could fill it.
+// streamed are the routes, as registered, whose body may be any size, because
+// they write it to disk as it comes or limit it themselves.
+func LimitBody(limit int64, streamed ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Body != nil && !slices.Contains(streamed, c.FullPath()) {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		}
 		c.Next()
 	}

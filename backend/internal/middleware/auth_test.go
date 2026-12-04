@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -155,6 +156,37 @@ func TestSameOrigin(t *testing.T) {
 		router.ServeHTTP(recorder, request)
 		if recorder.Code != test.want {
 			t.Errorf("%s with Sec-Fetch-Site %q: status %d, want %d", test.method, test.fetchSite, recorder.Code, test.want)
+		}
+	}
+}
+
+func TestLimitBody(t *testing.T) {
+	router := gin.New()
+	api := router.Group("/api", LimitBody(10, "/api/upload"))
+	size := func(c *gin.Context) {
+		content, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
+		c.String(http.StatusOK, "%d", len(content))
+	}
+	api.POST("/upload", size)
+	api.POST("/move/:name", size)
+	for name, test := range map[string]struct {
+		target string
+		bytes  int
+		want   int
+	}{
+		"what fits":             {"/api/move/a", 10, http.StatusOK},
+		"a byte more":           {"/api/move/a", 11, http.StatusRequestEntityTooLarge},
+		"an upload of any size": {"/api/upload", 1 << 20, http.StatusOK},
+		"named like the upload": {"/api/move/upload", 11, http.StatusRequestEntityTooLarge},
+	} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, test.target, strings.NewReader(strings.Repeat("x", test.bytes))))
+		if recorder.Code != test.want {
+			t.Errorf("%s: %d, want %d", name, recorder.Code, test.want)
 		}
 	}
 }
