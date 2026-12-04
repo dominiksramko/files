@@ -187,6 +187,29 @@ describe('WatchlistViewer', () => {
     expect(await saved()).toBe('## Watching\n- Lost\n  genres: Drama\n  progress: S1 E4\n  episodes: 9, 10\n  pinned: yes\n\n## Completed\n- Dune (2021)\n  genres: Sci-Fi\n\n## Dropped\n- Dark\n  progress: S1 E1\n')
   })
 
+  it('has the open title in the URL, so that a refresh or a link opens it again', async () => {
+    const { router } = await openList([...LIST, '- Dune (1984)'], { url: '/?preview=shows.watchlist&watch_tab=completed' })
+    await open('Dune')
+    const { query } = router.currentRoute.value
+    expect(query).toEqual({ preview: 'shows.watchlist', watch_tab: 'completed', title: expect.stringMatching(/^Dune \((1984|2021)\)$/) })
+    router.back()
+    await settle()
+    expect(modal()).toBeNull()
+
+    // … whatever tab it is on.
+    cleanups.splice(0).forEach((cleanup) => cleanup())
+    await openList([...LIST, '- Dune (1984)'], { url: '/?preview=shows.watchlist&title=Dune+(1984)' })
+    expect(modal()!.getAttribute('aria-label')).toBe('Dune')
+    expect(modal()!.textContent).toContain('1984')
+  })
+
+  it('says so when the title a link names is gone', async () => {
+    const { router, toast } = await openList(LIST, { url: '/?preview=shows.watchlist&title=Heat' })
+    expect(modal()).toBeNull()
+    expect(toast.value).toMatchObject({ message: 'That title is no longer on this list' })
+    expect(router.currentRoute.value.query).toEqual({ preview: 'shows.watchlist' })
+  })
+
   it('asks where to start a title again that stopped before its end', async () => {
     const { saved } = await openList(['## Completed', '- Lost', '  progress: S1 E9', '  episodes: 9', '  stopped: S1 E4'], { url: '/?watch_tab=completed' })
     await fromMenu('Lost', 'Watching')

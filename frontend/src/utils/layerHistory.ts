@@ -1,11 +1,12 @@
 // A layer is something opened over the page and named in the URL: the file
-// preview (?preview=), a kanban card's editor (?card=).
+// preview (?preview=), a kanban card's editor (?card=), a watchlist title (?title=).
 
 // Keys marking a browser history entry a layer added when it opened; the
 // router keeps them through replace(), so they survive moving between files
 // or renaming a card.
 export const PREVIEW_OPENED_STATE = 'previewOpened'
 export const CARD_OPENED_STATE = 'cardOpened'
+export const TITLE_OPENED_STATE = 'titleOpened'
 
 export type LayerHistoryStep = 'push' | 'replace' | 'back' | 'none'
 

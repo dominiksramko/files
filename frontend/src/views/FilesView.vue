@@ -38,8 +38,9 @@ import { nameOf, parentOf } from '@/utils/paths'
 import { usageStateFrom, withUsageState } from '@/utils/diskUsage'
 import { PREVIEW_OPENED_STATE, layerHistoryStep } from '@/utils/layerHistory'
 import { archiveStateFrom, withArchiveState } from '@/utils/archiveTree'
-import { withCardKept } from '@/utils/kanban'
-import { keepWatchTab } from '@/utils/watchlist'
+import { CARD_QUERY_KEY } from '@/utils/kanban'
+import { withLocatorKept } from '@/utils/locator'
+import { keepWatchTab, TITLE_QUERY_KEY } from '@/utils/watchlist'
 import FileBreadcrumb from '@/components/files/FileBreadcrumb.vue'
 import DiskUsageModal from '@/components/usage/DiskUsageModal.vue'
 import SecretInput from '@/components/ui/SecretInput.vue'
@@ -247,8 +248,8 @@ function nextPreview() {
 
 // ── URL-synced navigation ──────────────────────────────────────────────────
 // The URL for what's shown, with the disk usage and archive modals' keys kept,
-// and the open kanban card's or a watchlist's open tab while the same file stays
-// on show.
+// and what is open in the previewed file while that stays on show: a kanban card,
+// a watchlist's tab and title.
 function routeQuery() {
   const q: Record<string, string> = {}
   if (filesStore.currentPath) q.path = filesStore.currentPath
@@ -256,7 +257,8 @@ function routeQuery() {
   if (previewEntry.value) q.preview = previewEntry.value.path
   if (previewEntry.value && previewRawText.value) q.view = 'text'
   const modals = withArchiveState(withUsageState(q, usageStateFrom(route.query)), archiveStateFrom(route.query))
-  return keepWatchTab(withCardKept(modals, route.query), route.query)
+  const withOpened = [CARD_QUERY_KEY, TITLE_QUERY_KEY].reduce((query, key) => withLocatorKept(query, route.query, key), modals)
+  return keepWatchTab(withOpened, route.query)
 }
 
 async function navigate(path: string) {

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FileEntry } from '@/types'
 import { useEditableFile } from '@/composables/useFileContent'
+import { useOpenedInUrl } from '@/composables/useOpenedInUrl'
 import { useTitleLookup, useTitleNews } from '@/composables/useTitleLookup'
 import {
   addEntry,
@@ -24,7 +25,9 @@ import {
   serializeWatchlist,
   statusDefinition,
   statusLabel,
+  TITLE_QUERY_KEY,
   titleActions,
+  titleWithYear,
   WATCH_STATUSES,
   watchNextEpisode,
   watchTabFrom,
@@ -36,6 +39,7 @@ import {
   type WatchlistFilter,
   type WatchStatus,
 } from '@/utils/watchlist'
+import { TITLE_OPENED_STATE } from '@/utils/layerHistory'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppSearchInput from '@/components/ui/AppSearchInput.vue'
@@ -166,6 +170,17 @@ const addingTo = ref<WatchStatus | null>(null) // the add dialog, and the state 
 // ── The entry that's open ────────────────────────────────────────────────────
 const openedId = ref<number | null>(null)
 const opened = computed(() => entryById(openedId.value)) // null once it's gone (removed here or elsewhere)
+
+useOpenedInUrl({
+  key: TITLE_QUERY_KEY,
+  openedState: TITLE_OPENED_STATE,
+  items: () => list.value.entries,
+  titleOf: titleWithYear,
+  openedId,
+  active: () => props.active !== false,
+  loaded: ready,
+  goneMessage: 'That title is no longer on this list',
+})
 
 // What TMDB has of a title is brought up to date whenever it is opened.
 watch(() => opened.value && `${opened.value.id} ${opened.value.link}`, (isOpen) => {

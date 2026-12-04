@@ -125,6 +125,10 @@ export function keepWatchTab(next: LocationQuery, current: LocationQuery): Locat
   return withWatchTab(next, sameFile ? watchTabFrom(current) : null)
 }
 
+// The title whose details are open in the URL: named as in the file, with its
+// year (utils/locator.ts).
+export const TITLE_QUERY_KEY = 'title'
+
 // ── Model ────────────────────────────────────────────────────────────────────
 export interface WatchlistEntry {
   id: number
