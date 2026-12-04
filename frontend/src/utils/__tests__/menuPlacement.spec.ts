@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { menuPlacement } from '@/utils/menuPlacement'
+import { menuPlacement, pointerMenuPosition, submenuPosition } from '@/utils/menuPlacement'
 
 const WINDOW = { width: 1200, height: 800 }
 // A trigger 200 wide and 40 tall, with its top left corner at (left, top).
@@ -53,5 +53,41 @@ describe('menuPlacement', () => {
   it('is at least as wide as its trigger when it is a select’s list', () => {
     expect(menuPlacement(triggerAt(100, 50), WINDOW, { align: 'left', matchWidth: true })).toMatchObject({ minWidth: '200px' })
     expect(menuPlacement(triggerAt(100, 50), WINDOW, leftAligned)).not.toHaveProperty('minWidth')
+  })
+})
+
+describe('pointerMenuPosition', () => {
+  const menu = { width: 180, height: 300 }
+
+  it('opens at the pointer', () => {
+    expect(pointerMenuPosition({ x: 100, y: 50 }, menu, WINDOW)).toEqual({ left: 100, top: 50 })
+  })
+
+  it('moves back into the window where it would leave it', () => {
+    expect(pointerMenuPosition({ x: 1190, y: 790 }, menu, WINDOW)).toEqual({ left: 1012, top: 492 })
+    expect(pointerMenuPosition({ x: 100, y: 50 }, menu, { width: 160, height: 200 })).toEqual({ left: 8, top: 8 })
+  })
+})
+
+describe('submenuPosition', () => {
+  const menu = { width: 180, height: 150 }
+  const FIRST_ITEM_OFFSET = 5
+
+  it('goes to the right of its item, its first item level with that one', () => {
+    expect(submenuPosition(triggerAt(100, 50), menu, WINDOW, FIRST_ITEM_OFFSET)).toEqual({ left: 300, top: 45 })
+  })
+
+  it('goes to the left when there is no room at the right', () => {
+    expect(submenuPosition(triggerAt(900, 50), menu, WINDOW, FIRST_ITEM_OFFSET)).toEqual({ left: 720, top: 45 })
+  })
+
+  it('moves up as far as it must to stay in the window', () => {
+    expect(submenuPosition(triggerAt(100, 750), menu, WINDOW, FIRST_ITEM_OFFSET)).toEqual({ left: 300, top: 642 })
+  })
+
+  it('never covers its item where neither side has room: it goes under it, or over it at the bottom', () => {
+    const phone = { width: 360, height: 700 }
+    expect(submenuPosition(triggerAt(80, 100), menu, phone, FIRST_ITEM_OFFSET)).toEqual({ left: 172, top: 140 })
+    expect(submenuPosition(triggerAt(80, 600), menu, phone, FIRST_ITEM_OFFSET)).toEqual({ left: 172, top: 450 })
   })
 })

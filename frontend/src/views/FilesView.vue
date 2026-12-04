@@ -600,25 +600,25 @@ async function confirmNewFolder() {
 }
 
 // ── New file (text / todo / kanban / watchlist) ─────────────────────────────
-interface NewFileConfig {
-  title: string
+interface NewFileType {
+  label: string // as listed under "New"
   extension: string
   editMode: boolean // open the preview in edit mode (plain-text editor)
+  icon: IconName
 }
-// Single source for the "new file" entries in the toolbar, mobile menu and folder context menu.
-const newFileTypes: (NewFileConfig & { icon: IconName })[] = [
-  { title: 'New text file',    extension: 'txt',    editMode: true,  icon: 'newFile' },
-  { title: 'New todo file',    extension: 'todo',   editMode: false, icon: 'listChecks' },
-  { title: 'New kanban board', extension: 'kanban', editMode: false, icon: 'kanban' },
-  { title: 'New watchlist',    extension: 'watchlist', editMode: false, icon: 'tv' },
+const newFileTypes: NewFileType[] = [
+  { label: 'Text file',    extension: 'txt',       editMode: true,  icon: 'document' },
+  { label: 'Todo list',    extension: 'todo',      editMode: false, icon: 'listChecks' },
+  { label: 'Kanban board', extension: 'kanban',    editMode: false, icon: 'kanban' },
+  { label: 'Watchlist',    extension: 'watchlist', editMode: false, icon: 'tv' },
 ]
 const newFileDialog = ref(false)
 const newFileName = ref('')
 const newFileInput = ref<HTMLInputElement | null>(null)
-const newFileConfig = ref<NewFileConfig>({ title: '', extension: 'txt', editMode: false })
+const newFileType = ref<NewFileType>(newFileTypes[0]!)
 
-async function openNewFile(config: NewFileConfig) {
-  newFileConfig.value = config
+async function openNewFile(fileType: NewFileType) {
+  newFileType.value = fileType
   newFileName.value = ''
   newFileDialog.value = true
   await nextTick()
@@ -629,9 +629,22 @@ async function confirmNewFile() {
   const name = newFileName.value.trim()
   if (!name) return
   newFileDialog.value = false
-  const { extension, editMode } = newFileConfig.value
+  const { extension, editMode } = newFileType.value
   const filename = name.endsWith(`.${extension}`) ? name : `${name}.${extension}`
   await createFile(filename, editMode)
+}
+
+// What "New" lists, in the toolbar and in the folder's context menu.
+function newItems(before: () => void = () => {}): ContextMenuItem[] {
+  return [
+    { label: 'Folder', icon: 'folderOutline', action: () => { before(); openNewFolder() } },
+    { separator: true },
+    ...newFileTypes.map((fileType) => ({
+      label: fileType.label,
+      icon: fileType.icon,
+      action: () => { before(); openNewFile(fileType) },
+    })),
+  ]
 }
 
 async function createFile(filename: string, editMode: boolean) {
@@ -828,16 +841,7 @@ function onFolderContextMenu(x: number, y: number) {
 const folderContextMenuItems = computed((): ContextMenuItem[] => {
   const close = () => { folderContextMenuState.value = null }
   return [
-    ...newFileTypes.map((fileType) => ({
-      label: fileType.title,
-      icon: fileType.icon,
-      action: () => { close(); openNewFile(fileType) },
-    } satisfies ContextMenuItem)),
-    {
-      label: 'New folder',
-      icon: 'newFolder',
-      action: () => { close(); openNewFolder() },
-    },
+    { label: 'New', icon: 'plus', submenu: newItems(close) },
     { separator: true },
     ...(clipboard.value ? [{
       label: 'Paste',
@@ -948,21 +952,31 @@ onMounted(async () => {
             <AppIcon name="search" class="size-4" />
           </button>
 
-          <!-- New files: desktop only -->
-          <button
-            v-for="fileType in newFileTypes"
-            :key="fileType.extension"
-            class="hidden sm:flex p-1.5 rounded text-zinc-400 hover:text-white transition-colors hover:bg-zinc-800"
-            :title="fileType.title"
-            @click="openNewFile(fileType)"
-          >
-            <AppIcon :name="fileType.icon" class="size-4" />
-          </button>
-
-          <!-- New folder: desktop only -->
-          <button class="hidden sm:flex p-1.5 rounded text-zinc-400 hover:text-white transition-colors hover:bg-zinc-800" title="New folder" @click="openNewFolder">
-            <AppIcon name="newFolder" class="size-4" />
-          </button>
+          <!-- New: always visible -->
+          <AppDropdown menu>
+            <template #trigger="{ toggle, isOpen }">
+              <button
+                :class="['flex p-1.5 rounded transition-colors hover:text-white hover:bg-zinc-800', isOpen ? 'bg-zinc-800 text-white' : 'text-zinc-400']"
+                title="New"
+                aria-haspopup="menu"
+                :aria-expanded="isOpen"
+                @click="toggle"
+              >
+                <AppIcon name="plus" class="size-4" />
+              </button>
+            </template>
+            <template v-for="(item, index) in newItems()" :key="index">
+              <hr v-if="item.separator" class="my-1 border-zinc-700" />
+              <button
+                v-else
+                role="menuitem"
+                class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm text-zinc-200 transition-colors hover:bg-zinc-800 focus:bg-zinc-800 focus:outline-none sm:py-1.5"
+                @click="item.action?.()"
+              >
+                <AppIcon v-if="item.icon" :name="item.icon" class="size-4 shrink-0" /> {{ item.label }}
+              </button>
+            </template>
+          </AppDropdown>
 
           <!-- Upload: desktop only -->
           <button :class="['hidden sm:flex p-1.5 rounded transition-colors', bgJobs.some(j => j.kind === 'upload') ? 'text-blue-400 animate-pulse' : 'text-zinc-400 hover:text-white hover:bg-zinc-800']" title="Upload files" @click="openFilePicker">
@@ -1002,17 +1016,6 @@ onMounted(async () => {
               </button>
             </template>
             <template #default>
-              <button
-                v-for="fileType in newFileTypes"
-                :key="fileType.extension"
-                class="w-full text-left px-3 py-2.5 text-sm text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-2.5 transition-colors"
-                @click="openNewFile(fileType)"
-              >
-                <AppIcon :name="fileType.icon" class="size-4 shrink-0" /> {{ fileType.title }}
-              </button>
-              <button class="w-full text-left px-3 py-2.5 text-sm text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-2.5 transition-colors" @click="openNewFolder()">
-                <AppIcon name="newFolder" class="size-4 shrink-0" /> New folder
-              </button>
               <button class="w-full text-left px-3 py-2.5 text-sm text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-2.5 transition-colors" @click="openFilePicker()">
                 <AppIcon name="upload" class="size-4 shrink-0" /> Upload files
               </button>
@@ -1131,14 +1134,14 @@ onMounted(async () => {
       </template>
     </AppDialog>
 
-    <!-- New file dialog (text / todo) -->
+    <!-- New file dialog -->
     <AppDialog :open="newFileDialog" @close="newFileDialog = false">
-      <h3 class="text-sm font-semibold text-zinc-100 mb-3">{{ newFileConfig.title }}</h3>
+      <h3 class="text-sm font-semibold text-zinc-100 mb-3">New {{ newFileType.label.toLowerCase() }}</h3>
       <input
         ref="newFileInput"
         v-model="newFileName"
         type="text"
-        :placeholder="`filename.${newFileConfig.extension}`"
+        :placeholder="`filename.${newFileType.extension}`"
         class="w-full bg-zinc-800 text-zinc-100 placeholder-zinc-500 rounded-lg px-3 py-2 text-sm border border-transparent focus:outline-none focus:border-zinc-600 transition-colors"
         @keydown.enter="confirmNewFile"
       />

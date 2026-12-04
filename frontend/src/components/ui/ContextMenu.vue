@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, nextTick } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/utils/icons'
+import { debounce } from '@/utils/debounce'
+import { pointerMenuPosition, submenuPosition, type MenuPosition, type TriggerBox } from '@/utils/menuPlacement'
 
 export interface ContextMenuItem {
   heading?: string // only names the items after it
@@ -10,22 +12,50 @@ export interface ContextMenuItem {
   danger?: boolean
   separator?: boolean
   action?: () => void
+  submenu?: ContextMenuItem[] // opens these beside it, in place of an action
 }
 
+// x, y: where the pointer asked for the menu. openedBy: for a submenu, which this
+// component draws by itself, the item that it belongs to.
 const props = defineProps<{
   x: number
   y: number
   items: ContextMenuItem[]
+  openedBy?: TriggerBox
 }>()
 
 const emit = defineEmits<{ close: [] }>()
 
 const menuRef = ref<HTMLElement | null>(null)
-const top = ref(props.y)
-const left = ref(props.x)
+const position = ref<MenuPosition>({ left: props.x, top: props.y })
 
-function onMousedown(e: MouseEvent) {
-  if (menuRef.value && !menuRef.value.contains(e.target as Node)) {
+// ── Submenu ─────────────────────────────────────────────────────────────────
+// Opened by pointing at its item, or by a click on it (a finger, the keyboard).
+const submenu = ref<{ index: number; openedBy: TriggerBox } | null>(null)
+
+// The way from an item to its submenu may lead over the items next to it: those
+// close it only when the pointer stays on them.
+const closeSubmenuSoon = debounce(() => { submenu.value = null }, 300)
+
+function openSubmenu(index: number, event: Event) {
+  closeSubmenuSoon.cancel()
+  if (submenu.value?.index === index) return
+  submenu.value = { index, openedBy: (event.currentTarget as HTMLElement).getBoundingClientRect() }
+}
+
+function pointAt(item: ContextMenuItem, index: number, event: Event) {
+  if (item.submenu) openSubmenu(index, event)
+  else if (submenu.value) closeSubmenuSoon()
+}
+
+function pick(item: ContextMenuItem, index: number, event: Event) {
+  if (item.submenu) openSubmenu(index, event)
+  else item.action?.()
+}
+
+// ── Closing ─────────────────────────────────────────────────────────────────
+function onMousedown(event: MouseEvent) {
+  if (menuRef.value && !menuRef.value.contains(event.target as Node)) {
     emit('close')
   }
 }
@@ -38,24 +68,21 @@ function onKeydown(event: KeyboardEvent) {
   emit('close')
 }
 
-onMounted(async () => {
+onMounted(() => {
   document.addEventListener('mousedown', onMousedown, true)
   document.addEventListener('keydown', onKeydown)
-  await nextTick()
-  if (menuRef.value) {
-    const rect = menuRef.value.getBoundingClientRect()
-    if (left.value + rect.width > window.innerWidth - 8) {
-      left.value = Math.max(8, window.innerWidth - rect.width - 8)
-    }
-    if (top.value + rect.height > window.innerHeight - 8) {
-      top.value = Math.max(8, window.innerHeight - rect.height - 8)
-    }
-  }
+  const menu = menuRef.value!
+  const size = menu.getBoundingClientRect()
+  const windowSize = { width: window.innerWidth, height: window.innerHeight }
+  position.value = props.openedBy
+    ? submenuPosition(props.openedBy, size, windowSize, menu.querySelector('button')!.offsetTop + menu.clientTop)
+    : pointerMenuPosition(props, size, windowSize)
 })
 
 onUnmounted(() => {
   document.removeEventListener('mousedown', onMousedown, true)
   document.removeEventListener('keydown', onKeydown)
+  closeSubmenuSoon.cancel()
 })
 </script>
 
@@ -63,9 +90,9 @@ onUnmounted(() => {
   <div
     ref="menuRef"
     class="fixed z-[70] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl py-1 min-w-44"
-    :style="{ left: left + 'px', top: top + 'px' }"
+    :style="{ left: position.left + 'px', top: position.top + 'px' }"
   >
-    <template v-for="(item, i) in items" :key="i">
+    <template v-for="(item, index) in items" :key="index">
       <div v-if="item.separator" class="my-1 border-t border-zinc-800" />
       <p v-else-if="item.heading" class="px-3 pb-1 pt-1.5 text-xs text-zinc-400">{{ item.heading }}</p>
       <button
@@ -75,12 +102,25 @@ onUnmounted(() => {
           item.danger
             ? 'text-red-400 hover:bg-red-950/60 hover:text-red-300'
             : 'text-zinc-200 hover:bg-zinc-800',
+          submenu?.index === index && 'bg-zinc-800',
         ]"
-        @click="item.action?.()"
+        :aria-expanded="item.submenu ? submenu?.index === index : undefined"
+        @mouseenter="pointAt(item, index, $event)"
+        @click="pick(item, index, $event)"
       >
         <AppIcon v-if="item.icon" :name="item.icon" class="size-4 shrink-0" />
         <span>{{ item.label }}</span>
+        <AppIcon v-if="item.submenu" name="chevronRight" class="-mr-1 ml-auto size-4 shrink-0 text-zinc-400" />
       </button>
+      <!-- Inside this menu, so a press in it is none outside; it closes with it. -->
+      <ContextMenu
+        v-if="item.submenu && submenu?.index === index"
+        :x="submenu.openedBy.right"
+        :y="submenu.openedBy.top"
+        :items="item.submenu"
+        :opened-by="submenu.openedBy"
+        @mouseenter="closeSubmenuSoon.cancel()"
+      />
     </template>
   </div>
 </template>
