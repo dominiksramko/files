@@ -91,6 +91,18 @@ describe('FilePreview', () => {
 
   const files: FileEntry[] = ['a.bin', 'b.bin', 'c.bin', 'd.bin'].map((name) => ({ ...entry, name, path: name }))
 
+  it('keeps the keyboard out of the files beside the one on show', async () => {
+    const shown = ref<number | null>(1)
+    mountOver(files, shown, [])
+    await nextTick()
+    // Each file's fallback has its name in a paragraph.
+    const reachable = () => [...document.querySelectorAll('p')].filter((name) => !name.closest('[inert]')).map((name) => name.textContent).filter((name) => name?.endsWith('.bin'))
+    expect(reachable()).toEqual(['b.bin'])
+    shown.value = 2
+    await nextTick()
+    expect(reachable()).toEqual(['c.bin'])
+  })
+
   it('moves on each arrow key at once, without waiting for the slide', async () => {
     vi.useFakeTimers()
     const steps: string[] = []

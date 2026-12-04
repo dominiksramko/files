@@ -337,7 +337,9 @@ onUnmounted(() => {
         >
           <!-- Track: 3 panels side by side.
                Key is on the panel div so Vue moves entire panels (preserving mounted
-               component state) instead of unmounting/remounting on navigation. -->
+               component state) instead of unmounting/remounting on navigation.
+               Those beside the one on show are inert: Tab would go into them, and the
+               browser would scroll them into view. -->
           <div
             ref="trackRef"
             class="flex h-full"
@@ -354,6 +356,7 @@ onUnmounted(() => {
               :key="panelEntry?.path ?? (slotIndex === 0 ? 'slot-prev' : 'slot-next')"
               class="h-full overflow-hidden flex items-center justify-center"
               style="width: 33.333%"
+              :inert="panelEntry !== entry || undefined"
               @click.stop
             >
               <component
