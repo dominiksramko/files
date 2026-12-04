@@ -83,29 +83,30 @@ type outputs struct {
 	preview string // the whole picture within PreviewMaxDim, shown while the preview loads
 }
 
-// generateThumb decodes the image at srcPath, turns it upright and writes its
-// thumbnails.
+// generateThumb decodes the image at srcPath — unless that would take too much
+// memory —, turns it upright and writes its thumbnails.
 func generateThumb(srcPath string, dst outputs) error {
-	src, err := decodeImageFile(srcPath)
+	file, err := os.Open(srcPath)
+	if err != nil {
+		return fmt.Errorf("open: %w", err)
+	}
+	defer file.Close()
+
+	needed, err := decodeMemory(file)
 	if err != nil {
 		return err
 	}
-	return writeThumbs(applyOrientation(src, jpegOrientation(srcPath)), dst)
-}
-
-// decodeImageFile decodes the image file at path.
-func decodeImageFile(path string) (image.Image, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open: %w", err)
-	}
-	defer f.Close()
-
-	src, _, err := image.Decode(f)
-	if err != nil {
-		return nil, fmt.Errorf("decode: %w", err)
-	}
-	return src, nil
+	return withDecodeMemory(needed, func() error {
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		src, _, err := image.Decode(file)
+		if err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		// Turned once it's small: at full size that would take another copy.
+		return writeThumbs(applyOrientation(scaleForThumbs(src), jpegOrientation(srcPath)), dst)
+	})
 }
 
 // writeThumbs writes both thumbnails of src: the preview keeps the whole
@@ -150,15 +151,21 @@ func writeJPEG(path string, img image.Image, quality int) error {
 // smaller again). Pictures already smaller are returned as they are.
 func scaleForThumbs(src image.Image) image.Image {
 	b := src.Bounds()
-	longSide, shortSide := max(b.Dx(), b.Dy()), min(b.Dx(), b.Dy())
-	if shortSide == 0 {
-		return src
-	}
-	scale := max(float64(PreviewMaxDim)/float64(longSide), float64(ThumbMaxDim)/float64(shortSide))
+	scale := thumbsScale(b.Dx(), b.Dy())
 	if scale >= 1 {
 		return src
 	}
 	return scaleTo(src, scaledSide(b.Dx(), scale), scaledSide(b.Dy(), scale))
+}
+
+// thumbsScale is how far scaleForThumbs scales a picture of that size; 1 or more
+// when it's left as it is.
+func thumbsScale(width, height int) float64 {
+	longSide, shortSide := max(width, height), min(width, height)
+	if shortSide == 0 {
+		return 1
+	}
+	return max(float64(PreviewMaxDim)/float64(longSide), float64(ThumbMaxDim)/float64(shortSide))
 }
 
 // fitWithin returns src scaled down so neither side exceeds maxSide.
@@ -220,11 +227,7 @@ func generateMagickThumb(ctx context.Context, srcPath, mime string, dst outputs)
 		return fmt.Errorf("convert: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 
-	src, err := decodeImageFile(tmp.Name())
-	if err != nil {
-		return err
-	}
-	return writeThumbs(src, dst)
+	return generateThumb(tmp.Name(), dst)
 }
 
 // icoConvertArgs builds the ImageMagick convert argument list for an ICO file.
@@ -336,11 +339,7 @@ func generatePDFThumb(ctx context.Context, srcPath string, dst outputs) error {
 	if err != nil || len(entries) == 0 {
 		return fmt.Errorf("pdftoppm produced no output")
 	}
-	src, err := decodeImageFile(filepath.Join(dir, entries[0].Name()))
-	if err != nil {
-		return err
-	}
-	return writeThumbs(src, dst)
+	return generateThumb(filepath.Join(dir, entries[0].Name()), dst)
 }
 
 // generateSVGThumb rasterises the SVG at srcPath via rsvg-convert and writes
@@ -359,11 +358,7 @@ func generateSVGThumb(ctx context.Context, srcPath string, dst outputs) error {
 		return fmt.Errorf("rsvg-convert: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 
-	src, err := decodeImageFile(tmp.Name())
-	if err != nil {
-		return err
-	}
-	return writeThumbs(src, dst)
+	return generateThumb(tmp.Name(), dst)
 }
 
 // flattenOnCheckerboard composites src over a white/light-grey checkerboard,
@@ -422,11 +417,7 @@ func generateVideoThumb(ctx context.Context, srcPath string, dst outputs) error 
 		return fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 
-	src, err := decodeImageFile(frame.Name())
-	if err != nil {
-		return err
-	}
-	return writeThumbs(src, dst)
+	return generateThumb(frame.Name(), dst)
 }
 
 // videoDuration returns the duration in seconds via ffprobe, or 0 on error.

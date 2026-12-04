@@ -15,46 +15,40 @@ func jpegOrientation(path string) int {
 	}
 	defer f.Close()
 
-	var soi [2]byte
-	if _, err := io.ReadFull(f, soi[:]); err != nil || soi[0] != 0xFF || soi[1] != 0xD8 {
-		return 1
+	orientation := 1
+	jpegSegments(f, func(marker byte, segment []byte) bool {
+		if marker != 0xE1 { // APP1 — candidate for EXIF
+			return true
+		}
+		found := parseEXIFOrientation(segment)
+		if found != 0 {
+			orientation = found
+		}
+		return found == 0
+	})
+	return orientation
+}
+
+// jpegSegments calls visit with the marker and content of each segment of a
+// JPEG's header — what comes before the compressed picture — until it returns
+// false, or something isn't as it should be.
+func jpegSegments(file io.Reader, visit func(marker byte, segment []byte) (goOn bool)) {
+	var start [2]byte
+	if _, err := io.ReadFull(file, start[:]); err != nil || start[0] != 0xFF || start[1] != 0xD8 {
+		return
 	}
-
-	buf := make([]byte, 2)
+	var head [4]byte // 0xFF, the marker, the length with its own two bytes
 	for {
-		if _, err := io.ReadFull(f, buf); err != nil {
-			return 1
+		if _, err := io.ReadFull(file, head[:]); err != nil || head[0] != 0xFF {
+			return
 		}
-		if buf[0] != 0xFF {
-			return 1
+		marker, length := head[1], int(head[2])<<8|int(head[3])
+		if marker == 0xDA || length < 2 { // compressed data starts
+			return
 		}
-		marker := buf[1]
-
-		if _, err := io.ReadFull(f, buf); err != nil {
-			return 1
-		}
-		segLen := int(buf[0])<<8 | int(buf[1]) - 2
-		if segLen < 0 {
-			return 1
-		}
-
-		if marker == 0xE1 { // APP1 — candidate for EXIF
-			seg := make([]byte, segLen)
-			if _, err := io.ReadFull(f, seg); err != nil {
-				return 1
-			}
-			if o := parseEXIFOrientation(seg); o != 0 {
-				return o
-			}
-			continue
-		}
-
-		if marker == 0xDA { // SOS — compressed data starts, no more markers
-			return 1
-		}
-
-		if _, err := io.CopyN(io.Discard, f, int64(segLen)); err != nil {
-			return 1
+		segment := make([]byte, length-2)
+		if _, err := io.ReadFull(file, segment); err != nil || !visit(marker, segment) {
+			return
 		}
 	}
 }

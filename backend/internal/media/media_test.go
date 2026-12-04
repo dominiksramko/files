@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInputGuardsEveryCall(t *testing.T) {
@@ -123,5 +124,23 @@ func TestMagickConvertStillConverts(t *testing.T) {
 	}
 	if info, err := os.Stat(dst); err != nil || info.Size() == 0 {
 		t.Errorf("no output produced: %v", err)
+	}
+}
+
+// A file can be tiny and hold a picture of gigabytes.
+func TestMagickHasLimits(t *testing.T) {
+	if !hasTool("convert") {
+		t.Skip("needs ImageMagick")
+	}
+	start := time.Now()
+	out, err := MagickConvert(context.Background(), "-size", "60000x60000", "xc:red", filepath.Join(t.TempDir(), "huge.png")).CombinedOutput()
+	if err == nil {
+		t.Error("made a picture of 60000 × 60000 pixels")
+	}
+	if !strings.Contains(string(out), "exhausted") && !strings.Contains(string(out), "limit") {
+		t.Errorf("failed for another reason: %s", out)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %v to refuse", took)
 	}
 }

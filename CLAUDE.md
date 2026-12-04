@@ -171,11 +171,13 @@ All conflict flows use a single shared composable + component — do NOT create 
 ## External Tool Dependencies (must be in Dockerfile `runtime-base` stage)
 **Running media tools (IMPORTANT):** ffmpeg, ffprobe and ImageMagick decide a file's format from its contents, and some formats they accept read other files or reach the network — a crafted file could make a thumbnail/preview read another user's files or an internal service (S7). Run them only through `internal/media`: `media.FFmpeg(ctx, input, inputOptions, outputArgs...)`, `media.FFprobe(path, opts...)` / `media.FFprobeContext(ctx, …)`, `media.MagickConvert(ctx, args...)` and `media.MagickIdentify(ctx, args...)`; `media.Command(ctx, …)` for other tools (it stops waiting shortly after ctx ends). Never call `exec.Command("ffmpeg"/"ffprobe"/"convert"/"identify", …)` yourself — `media`'s `TestMediaToolsOnlyRunHere` fails the build if anything outside the package does. Pass tools the checked real location from `fsys.RealPath(name)`, never a raw request path.
 
+**Memory (IMPORTANT):** a small file can unpack to gigabytes, and running out of memory ends the server (no `recover` helps). Never decode an image in Go without asking its header first: thumbnails go through `generateThumb`, which estimates what decoding takes (`decodeMemory`) and refuses what is too much (`thumbs/memory.go`); ImageMagick has its limits in `magickPolicy`.
+
 Any new CLI tool used by the backend must be added to the `apk add` line in the `runtime-base` stage of `backend/Dockerfile` (Alpine 3.24) — both the production runtime and the dev container build on it — and to the tool check right after it, which fails the build if a tool is missing or broken. Current tools:
 - `ffmpeg` — video thumbnails + HLS transcoding
 - `p7zip` — 7z/RAR archive support
 - `rsvg-convert` (Alpine package `rsvg-convert`) — SVG rasterisation for thumbnails
-- `imagemagick` + `imagemagick-heic` — thumbnails for AVIF, HEIC, HEIF, JXL, ICO, PSD, TGA, XCF, HDR, EXR, DDS
+- `imagemagick` + `imagemagick-heic` — thumbnails for TIFF, AVIF, HEIC, HEIF, JXL, ICO, PSD, TGA, XCF, HDR, EXR, DDS
 - `poppler-utils` — PDF utilities (e.g. `pdftoppm` for PDF thumbnails)
 - `unrar` — RAR extraction; copied from `linuxserver/unrar:7.2.4` image as `/usr/bin/unrar-alpine → /usr/bin/unrar` (not an apk package)
 - `ca-certificates` — TLS root certificates

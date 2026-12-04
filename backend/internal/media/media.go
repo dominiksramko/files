@@ -111,14 +111,24 @@ var magickPolicyDir = sync.OnceValue(func() string {
 	return dir
 })
 
+// magickLimits: what ImageMagick may use. A small file can hold a picture of
+// gigabytes; one that needs more than this fails instead of filling the memory
+// or the disk.
+var magickLimits = []struct{ name, value string }{
+	{"memory", "512MiB"}, {"map", "1GiB"}, {"disk", "2GiB"}, {"width", "64KP"}, {"height", "64KP"},
+}
+
 // magickPolicy is the ImageMagick policy.xml that disables those coders and
-// the indirect-read feature ("@file" argument expansion).
+// the indirect-read feature ("@file" argument expansion), and sets its limits.
 func magickPolicy() string {
 	var policies strings.Builder
 	policies.WriteString(`<policymap>` + "\n")
 	policies.WriteString(`  <policy domain="path" rights="none" pattern="@*"/>` + "\n")
 	for _, coder := range disabledMagickCoders {
 		policies.WriteString(`  <policy domain="coder" rights="none" pattern="` + coder + `"/>` + "\n")
+	}
+	for _, limit := range magickLimits {
+		policies.WriteString(`  <policy domain="resource" name="` + limit.name + `" value="` + limit.value + `"/>` + "\n")
 	}
 	policies.WriteString(`</policymap>` + "\n")
 	return policies.String()

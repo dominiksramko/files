@@ -44,17 +44,19 @@ func IsThumbnailable(mime string) bool {
 	}
 	switch mime {
 	case "image/jpeg", "image/png", "image/gif",
-		"image/webp", "image/bmp", "image/tiff",
+		"image/webp", "image/bmp",
 		"image/svg+xml", "application/pdf":
 		return true
 	}
 	return isMagickThumbable(mime)
 }
 
-// isMagickThumbable reports whether the MIME type requires ImageMagick for thumbnailing.
+// isMagickThumbable reports whether thumbnails of the MIME type are made with
+// ImageMagick: there is no decoder for it here, or (TIFF) one that takes several
+// times the memory of the picture.
 func isMagickThumbable(mime string) bool {
 	switch mime {
-	case "image/avif", "image/heic", "image/heif", "image/jxl",
+	case "image/tiff", "image/avif", "image/heic", "image/heif", "image/jxl",
 		"image/x-icon", "image/vnd.adobe.photoshop", "image/x-tga",
 		"image/x-xcf", "image/vnd.radiance", "image/x-exr", "image/vnd.ms-dds":
 		return true

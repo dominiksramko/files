@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/image/tiff"
 )
 
 // hangingTools puts tools on PATH that never finish, like a real tool stuck
@@ -206,6 +208,24 @@ func TestGenerateThumb(t *testing.T) {
 			t.Errorf("%s written for a broken image", path)
 		}
 	}
+}
+
+func TestTIFFThumbnailsAreMadeByImageMagick(t *testing.T) {
+	if !IsThumbnailable("image/tiff") || !isMagickThumbable("image/tiff") {
+		t.Fatal("not ImageMagick's")
+	}
+	if _, err := exec.LookPath("convert"); err != nil {
+		t.Skip("needs ImageMagick")
+	}
+	source := filepath.Join(t.TempDir(), "scan.tiff")
+	file, _ := os.Create(source)
+	tiff.Encode(file, image.NewNRGBA64(image.Rect(0, 0, 1600, 900)), nil)
+	file.Close()
+	dst := testOutputs(t)
+	if err := generateMagickThumb(context.Background(), source, "image/tiff", dst); err != nil {
+		t.Fatal(err)
+	}
+	assertSize(t, "preview", decodeJPEG(t, dst.preview), image.Pt(640, 360))
 }
 
 func TestGenerateVideoThumbKeepsTheVideosShape(t *testing.T) {
