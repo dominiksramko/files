@@ -66,6 +66,8 @@ export function useFileContent(
 
 // How long "Saved" is said before saveLabel is empty again.
 export const SAVED_SHOWN_MS = 2000
+// How long after a failed save it's tried again, if nothing calls for it sooner.
+export const RETRY_SAVE_MS = 15_000
 
 interface EditableFileOptions<T> {
   // Editor state; deep-watched, and every change after the initial load is auto-saved.
@@ -89,9 +91,12 @@ interface EditableFileOptions<T> {
 }
 
 // Structured editor over a text file: parses the content into `state` on load,
-// then auto-saves the serialized state 800 ms after each change (and flushes a
-// pending save on unmount). saveLabel says so: "Saving…", then "Saved" for a
-// moment, otherwise ''. It comes and goes, so show it where that moves nothing.
+// then auto-saves the serialized state 800 ms after each change — at once when
+// the editor goes, the page is closed or another tab or app comes to the front.
+// A save that fails (no connection) is tried again by itself: every now and then,
+// and as soon as the connection is back. saveLabel says so: "Saving…", then
+// "Saved" for a moment, "Not saved" while it fails, otherwise ''. It comes and
+// goes, so show it where that moves nothing.
 //
 // Several people (or devices) can edit the same file: each save is based on the
 // version last seen, and changes saved elsewhere — reported by the watch stream,
@@ -103,10 +108,8 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
   const merge = options.merge ?? ((base, mine, theirs) => mergeText(base, mine, theirs, 'mine'))
 
   const ready     = ref(false) // gates auto-save until the initial content is loaded
-  const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
-  const saveLabel = computed(() =>
-    saveState.value === 'saving' ? 'Saving…' : saveState.value === 'saved' ? 'Saved' : '',
-  )
+  const saveState = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const saveLabel = computed(() => ({ idle: '', saving: 'Saving…', saved: 'Saved', failed: 'Not saved' })[saveState.value])
   const forgetSaved = debounce(() => { saveState.value = 'idle' }, SAVED_SHOWN_MS)
 
   // The version on disk the editor is based on, and the editor's serialization
@@ -168,7 +171,13 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
 
   async function saveNow() {
     pendingSave = false
-    if (!hasLocalChanges()) return
+    debouncedSave.cancel()
+    retrySave.cancel()
+    if (!hasLocalChanges()) {
+      if (saveState.value === 'failed') saveState.value = 'idle'
+      return
+    }
+    const isRetry = saveState.value === 'failed'
     forgetSaved.cancel()
     saveState.value = 'saving'
     try {
@@ -189,11 +198,25 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
       saveState.value = 'saved'
       forgetSaved()
     } catch (err) {
-      saveState.value = 'idle'
-      if (options.hasOwnEdits?.(syncedSerialized, serializeState()) ?? true) throw err
+      pendingSave = true
+      if (mounted) retrySave()
+      const isMine = options.hasOwnEdits?.(syncedSerialized, serializeState()) ?? true
+      saveState.value = isMine ? 'failed' : 'idle'
+      // Said once, not with every try — and at the end, when it's lost.
+      if (isMine && (!isRetry || !mounted)) throw err
     }
   }
   const debouncedSave = debounce(() => enqueue(saveNow), 800)
+  const retrySave = debounce(() => enqueue(saveNow), RETRY_SAVE_MS)
+
+  let mounted = true
+  function saveWhatIsLeft() {
+    if (pendingSave) enqueue(saveNow)
+  }
+  const saveWhenHidden = () => { if (document.visibilityState === 'hidden') saveWhatIsLeft() }
+  window.addEventListener('online', saveWhatIsLeft)
+  window.addEventListener('pagehide', saveWhatIsLeft)
+  document.addEventListener('visibilitychange', saveWhenHidden)
 
   watch(
     options.state,
@@ -206,9 +229,14 @@ export function useEditableFile<T>(entry: MaybeRefOrGetter<FileEntry>, options: 
   )
 
   onBeforeUnmount(() => {
+    mounted = false
+    window.removeEventListener('online', saveWhatIsLeft)
+    window.removeEventListener('pagehide', saveWhatIsLeft)
+    document.removeEventListener('visibilitychange', saveWhenHidden)
     debouncedSave.cancel()
+    retrySave.cancel()
+    saveWhatIsLeft()
     forgetSaved.cancel()
-    if (pendingSave) enqueue(saveNow)
   })
 
   return { loading, loadError, tooLarge, ready, saveLabel }

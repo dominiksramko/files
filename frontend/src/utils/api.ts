@@ -43,6 +43,10 @@ export class EditConflictError extends Error {
   }
 }
 
+// What a browser sends for a page that is gone; a little less than its limit of
+// 64 KB, which all such requests share.
+const KEEPALIVE_BYTES = 60_000
+
 // A text file's content plus its version (sent back as baseVersion when saving).
 export interface VersionedContent {
   content: string
@@ -180,6 +184,8 @@ export const files = {
   // With baseVersion the save only goes through if the file is still at that
   // version, otherwise it throws EditConflictError; without it, it overwrites.
   // Create new files with fileops.create, which never overwrites.
+  // keepalive: goes through even when the page is closed right after — for
+  // small files, as browsers take no more than 64 KB that way.
   writeContent: (path: string, content: string, baseVersion?: string) =>
     fetch(`${BASE}/files/content?path=${encodeURIComponent(path)}`, {
       method: 'PUT',
@@ -188,6 +194,7 @@ export const files = {
         ...(baseVersion ? { 'If-Match': `"${baseVersion}"` } : {}),
       },
       body: content,
+      keepalive: new Blob([content]).size < KEEPALIVE_BYTES,
     }).then(async (res) => {
       noteStatus(res.status)
       if (!res.ok) {

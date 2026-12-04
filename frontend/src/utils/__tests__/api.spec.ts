@@ -191,3 +191,15 @@ describe('titles', () => {
     await expect(titles.search('dune')).rejects.toThrow('too many lookups right now')
   })
 })
+
+describe('files.writeContent', () => {
+  it('lets a small file through when the page is closed right after, where browsers allow it', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ version: 'v2', mod_time: '' })))
+    vi.stubGlobal('fetch', fetchMock)
+    await files.writeContent('list.todo', 'short', 'v1')
+    await files.writeContent('list.todo', 'ž'.repeat(40_000), 'v1') // 80 KB
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map(([, init]) => init.keepalive)).toEqual([true, false])
+    expect(calls[0]![1].headers).toMatchObject({ 'If-Match': '"v1"' })
+  })
+})

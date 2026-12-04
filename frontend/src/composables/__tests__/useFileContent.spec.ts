@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, onMounted, ref, type Ref } from 'vue'
+import { createApp, defineComponent, nextTick, onMounted, ref, type Ref } from 'vue'
 import type { FileEntry } from '@/types'
-import { SAVED_SHOWN_MS, useEditableFile } from '@/composables/useFileContent'
+import { RETRY_SAVE_MS, SAVED_SHOWN_MS, useEditableFile } from '@/composables/useFileContent'
 import { useToast } from '@/composables/useToast'
 import { EditConflictError, files as filesApi } from '@/utils/api'
 
 const AUTO_SAVE_MS = 800
+const SAVED = { version: 'v2', mod_time: '2026-01-01T00:00:01Z' } as Awaited<ReturnType<typeof filesApi.writeContent>>
 const cleanups: (() => void)[] = []
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -72,12 +73,73 @@ describe('useEditableFile', () => {
     expect(saveLabel.value).toBe('')
   })
 
-  it('never says "Saved" for a save that failed', async () => {
-    vi.spyOn(filesApi, 'writeContent').mockRejectedValue(new Error('disk full'))
+  it('tries a save that failed again by itself, saying so once and that it is not saved until it is', async () => {
+    const write = vi.spyOn(filesApi, 'writeContent').mockRejectedValue(new Error('Failed to fetch'))
+    const { toast } = useToast()
     const { state, saveLabel } = await openEditor()
     state.value = 'second'
     await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS)
+    expect(saveLabel.value).toBe('Not saved')
+    expect(toast.value).toMatchObject({ message: 'Failed to fetch' })
+
+    toast.value = null
+    await vi.advanceTimersByTimeAsync(RETRY_SAVE_MS)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(toast.value).toBeNull()
+
+    write.mockResolvedValue(SAVED)
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(write).toHaveBeenLastCalledWith('notes.todo', 'second', 'v1')
+    expect(saveLabel.value).toBe('Saved')
+    await vi.advanceTimersByTimeAsync(RETRY_SAVE_MS * 2)
+    expect(write).toHaveBeenCalledTimes(3)
+  })
+
+  it('is saved again once an edit that could not be saved is undone', async () => {
+    vi.spyOn(filesApi, 'writeContent').mockRejectedValue(new Error('Failed to fetch'))
+    const { state, saveLabel } = await openEditor()
+    state.value = 'second'
+    await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS)
+    state.value = 'first'
+    await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS)
     expect(saveLabel.value).toBe('')
+  })
+
+  it('saves at once when the page is left, and not again after it', async () => {
+    const leaving: [string, () => void][] = [
+      ['closed', () => window.dispatchEvent(new Event('pagehide'))],
+      ['another tab or app', () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        document.dispatchEvent(new Event('visibilitychange'))
+      }],
+      ['the editor goes', () => cleanups.pop()!()],
+    ]
+    for (const [how, leave] of leaving) {
+      const write = vi.spyOn(filesApi, 'writeContent').mockClear().mockResolvedValue(SAVED)
+      const { state } = await openEditor()
+      state.value = 'second'
+      await nextTick()
+      leave()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(write, how).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS * 2)
+      expect(write, how).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('tries a last time to save what failed when the editor goes, and then stops', async () => {
+    const write = vi.spyOn(filesApi, 'writeContent').mockRejectedValue(new Error('Failed to fetch'))
+    const { state } = await openEditor()
+    state.value = 'second'
+    await vi.advanceTimersByTimeAsync(AUTO_SAVE_MS)
+    const { toast } = useToast()
+    toast.value = null
+    cleanups.pop()!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(toast.value).toMatchObject({ message: 'Failed to fetch' }) // now it's lost
+    await vi.advanceTimersByTimeAsync(RETRY_SAVE_MS * 3)
+    expect(write).toHaveBeenCalledTimes(2)
   })
 
   it('is ready once the content is in the editor, and never for a file that could not be read', async () => {
