@@ -13,7 +13,7 @@ A self-hosted file browser with Vue3 frontend + Go backend.
 - `backend/` — Go + Gin + SQLite API server
 - `frontend/` — Vue3 + Pinia + Tailwind SPA
 - `docker-compose.yml` — production deployment
-- `docker-compose.dev.yml` — dev stack (backend `dev` stage of `backend/Dockerfile` with air live reload via `backend/.air.toml`, + Vite on :5173). `dev.sh` drives it: `./dev.sh` starts it, `./dev.sh test` / `lint` / `migrate <name>` / `sh <service>` / `down`; anything else goes to `docker compose -f docker-compose.dev.yml`
+- `docker-compose.dev.yml` — dev stack (backend `dev` stage of `backend/Dockerfile` with air live reload via `backend/.air.toml`, + Vite on :5173). The dev app is published on localhost, and on `DEV_BIND_ADDRESS` when `.env` has one. `dev.sh` drives it: `./dev.sh` starts it, `./dev.sh test` / `lint` / `migrate <name>` / `sh <service>` / `down`; anything else goes to `docker compose -f docker-compose.dev.yml`
 
 ## Versions
 Releases are git tags `vMAJOR.MINOR.PATCH`; the server's version comes from `git describe` at build (`deploy.sh` → `APP_VERSION` → Dockerfile `VERSION` → `-ldflags -X main.version`), shown in Settings — never write a version number into the code. When a piece of work is done, say which number it raises since the last tag (`git describe --tags --abbrev=0`): **major** if updating needs a manual step or can't be undone (new required setting, a database change older versions can't read), **minor** for a new feature, **patch** for fixes only — and offer to tag it. Creating and pushing a tag needs the user's go-ahead, like a commit.

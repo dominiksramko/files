@@ -230,7 +230,7 @@ The port is published on `127.0.0.1` only, so nothing outside the machine reache
 ```bash
 ./dev.sh
 ```
-It starts (or rebuilds) the stack in the background and follows its logs; Ctrl-C stops following, `./dev.sh down` stops the stack. Open `http://localhost:5173` and log in with `admin` / `admin`. The admin's root folder is your host `$HOME`, which is mounted read-write at the same path, so file operations in the dev app act on your real files. Ports are bound to localhost only. Both `backend/` and `frontend/` are bind-mounted: the Go server rebuilds and restarts on save (via [air](https://github.com/air-verse/air)), and Vite hot-reloads the frontend. Dev data (DB, caches, user folders) lives in `backend/data/`.
+It starts (or rebuilds) the stack in the background and follows its logs; Ctrl-C stops following, `./dev.sh down` stops the stack. Open `http://localhost:5173` and log in with `admin` / `admin`. The admin's root folder is your host `$HOME`, which is mounted read-write at the same path, so file operations in the dev app act on your real files. Ports are bound to localhost only; to open the dev app from another device, change the admin's password in its Settings, set `DEV_BIND_ADDRESS` in `.env` to the address this machine has in the network you share (best a VPN's, such as ZeroTier or Tailscale: nothing encrypts the traffic otherwise) and run `./dev.sh` again. Both `backend/` and `frontend/` are bind-mounted: the Go server rebuilds and restarts on save (via [air](https://github.com/air-verse/air)), and Vite hot-reloads the frontend. Dev data (DB, caches, user folders) lives in `backend/data/`.
 
 Run commands inside the containers (the stack must be running):
 ```bash

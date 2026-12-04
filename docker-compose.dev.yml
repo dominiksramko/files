@@ -33,7 +33,7 @@ services:
       # Read-write: file operations in the dev app act on your real files
       - ${HOME}:${HOME}
     ports:
-      # Localhost only — the app exposes your home dir behind a dev password
+      # Always localhost only: the browser reaches it through Vite, and JWT_SECRET is known
       - "127.0.0.1:8080:8080"
 
   frontend:
@@ -47,7 +47,10 @@ services:
     volumes:
       - ./frontend:/app/frontend
     ports:
+      # Localhost, and DEV_BIND_ADDRESS when .env has one — the app exposes your home dir,
+      # so change the admin's dev password too (see .env.example)
       - "127.0.0.1:5173:5173"
+      - "${DEV_BIND_ADDRESS:-127.0.0.1}:5173:5173"
     depends_on:
       - backend
 
