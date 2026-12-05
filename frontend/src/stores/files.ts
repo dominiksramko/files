@@ -164,6 +164,10 @@ export const useFilesStore = defineStore('files', () => {
     reconnectAttempts = 0
     reconnectNow()
   })
+  // A page that was left may be kept, for the Back button, and this connection with it.
+  // Without HTTPS the browser has six for all of them: the seventh page would wait.
+  window.addEventListener('pagehide', closeWatchSource)
+  window.addEventListener('pageshow', (event) => { if (event.persisted) reconnectNow() })
 
   // ── Navigation ─────────────────────────────────────────────────────────────
   // Bumped by every navigate(); an older navigation that finishes late must not

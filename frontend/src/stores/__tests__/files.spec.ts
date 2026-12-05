@@ -77,6 +77,20 @@ describe('files store reset', () => {
     expect(FakeEventSource.opened).toHaveLength(1)
   })
 
+  it('lets go of the live stream when the page is left, and takes it up when one comes back to it', async () => {
+    const store = useFilesStore()
+    const navigation = store.navigate('docs')
+    FakeEventSource.opened[0]!.emit('snapshot', [])
+    await navigation
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    expect(FakeEventSource.opened[0]!.closed).toBe(true)
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })) // as a page opens
+    expect(FakeEventSource.opened).toHaveLength(1)
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(FakeEventSource.opened).toHaveLength(2)
+    expect(FakeEventSource.opened[1]!.closed).toBe(false)
+  })
+
   it('asks for the listing when the stream fails (a 401 there ends the session)', async () => {
     const list = vi.spyOn(filesApi, 'list').mockRejectedValue(new Error('offline'))
     const files = useFilesStore()
