@@ -46,10 +46,16 @@ func withDecodeMemory(needed int64, decode func() error) error {
 	return decode()
 }
 
+// freeMemory is how much memory can still be taken (memoryAvailable). The tests
+// set it, so that they don't depend on what the machine running them has free.
+var freeMemory = func() (available int64, known bool) {
+	return memoryAvailable("/proc/meminfo", "/sys/fs/cgroup")
+}
+
 // allowedDecodeMemory is what one picture may take now: never more than half of
 // what is left.
 func allowedDecodeMemory() int64 {
-	if available, known := memoryAvailable("/proc/meminfo", "/sys/fs/cgroup"); known {
+	if available, known := freeMemory(); known {
 		return min(maxDecodeMemory, available/2)
 	}
 	return maxDecodeMemory

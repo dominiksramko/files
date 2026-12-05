@@ -24,6 +24,22 @@ import (
 	"golang.org/x/image/tiff"
 )
 
+// The tests run as on a server with 1 GB free, whatever the machine running them
+// has: one that is building and testing everything has much less.
+func TestMain(m *testing.M) {
+	freeMemory = func() (int64, bool) { return 1 << 30, true }
+	os.Exit(m.Run())
+}
+
+// withFreeMemory makes it seem, for one test, that free bytes are free (known:
+// that the system says so at all).
+func withFreeMemory(t *testing.T, free int64, known bool) {
+	t.Helper()
+	original := freeMemory
+	freeMemory = func() (int64, bool) { return free, known }
+	t.Cleanup(func() { freeMemory = original })
+}
+
 // allocatedBy returns how many bytes work allocates, kept or not.
 func allocatedBy(work func()) int64 {
 	var before, after runtime.MemStats
@@ -85,9 +101,38 @@ func TestAPictureThatTakesTooMuchMemoryIsNotDecoded(t *testing.T) {
 		t.Errorf("refusing it took %d MB", allocated>>20)
 	}
 
-	// A large one that is worth it still gets its thumbnails.
+	// A large one that is worth it still gets its thumbnails, on a server with 1 GB free.
 	if err := generateThumb(writeFile(t, "large.png", blackPNG(6000, 4000, false)), testOutputs(t)); err != nil {
 		t.Errorf("24 megapixels: %v", err)
+	}
+}
+
+func TestAPictureMayTakeHalfOfWhatIsFree(t *testing.T) {
+	content := blackPNG(6000, 4000, false)
+	needed, err := decodeMemory(bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := writeFile(t, "photo.png", content)
+
+	withFreeMemory(t, 2*needed-(1<<20), true)
+	if err := generateThumb(photo, testOutputs(t)); !errors.Is(err, errTooLarge) {
+		t.Errorf("with a little less than twice what it takes free: %v, want errTooLarge", err)
+	}
+	withFreeMemory(t, 2*needed, true)
+	if err := generateThumb(photo, testOutputs(t)); err != nil {
+		t.Errorf("with twice what it takes free: %v", err)
+	}
+
+	// Never more than the most one picture may take, which is also what it may take
+	// where the system doesn't say what is free.
+	withFreeMemory(t, 64<<30, true)
+	if allowed := allowedDecodeMemory(); allowed != maxDecodeMemory {
+		t.Errorf("with 64 GB free: %d MB, want %d MB", allowed>>20, maxDecodeMemory>>20)
+	}
+	withFreeMemory(t, 0, false)
+	if allowed := allowedDecodeMemory(); allowed != maxDecodeMemory {
+		t.Errorf("where the system doesn't say: %d MB, want %d MB", allowed>>20, maxDecodeMemory>>20)
 	}
 }
 
