@@ -2,9 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { EditorView } from '@codemirror/view'
 import type { FileEntry } from '@/types'
 import TextViewer from '@/components/files/TextViewer.vue'
 import { EditConflictError, files as filesApi, type VersionedContent } from '@/utils/api'
+
+// The editor measures its text, which jsdom doesn't lay out.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = () => new DOMRect()
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -26,20 +31,18 @@ async function openFile(file: Partial<VersionedContent>, { inOther = {}, url = '
   app.use(router)
   app.mount(root)
   cleanups.push(() => { app.unmount(); root.remove() })
-  await vi.waitFor(() => expect(root.querySelector('pre')).not.toBeNull())
+  await vi.waitFor(() => expect(root.querySelector('.cm-content')).not.toBeNull())
 
   const button = (label: string) => [...root.querySelectorAll('button')].find((candidate) => candidate.textContent!.trim() === label)!
+  const editor = () => EditorView.findFromDOM(root.querySelector<HTMLElement>('.cm-editor')!)!
   const select = (label: string) => root.querySelector<HTMLButtonElement>(`[role="combobox"][aria-label="${label}"]`)
   return {
     root, read, write, router, button, select,
-    shown: () => root.querySelector('pre')!.textContent,
-    typed: () => root.querySelector('textarea')?.value,
+    shown: () => editor().state.doc.toString(),
+    isEditing: () => editor().state.facet(EditorView.editable),
     click: async (label: string) => { button(label).click(); await nextTick() },
-    type: (text: string) => {
-      const box = root.querySelector('textarea')!
-      box.value = text
-      box.dispatchEvent(new Event('input'))
-    },
+    // In place of what is there.
+    type: (text: string) => editor().dispatch({ changes: { from: 0, to: editor().state.doc.length, insert: text } }),
     pick: async (label: string, option: string) => {
       select(label)!.click()
       await nextTick()
@@ -61,7 +64,7 @@ describe('TextViewer', () => {
 
   it('reads it in another encoding on demand, which the URL keeps', async () => {
     const { pick, shown, select, router, click, type, write } = await openFile({ content: 'èasto', encoding: 'windows-1252' }, { inOther: { 'windows-1250': 'často' } })
-    expect(select('Read as')!.textContent).toContain('Western European (Windows 1252)')
+    expect(select('Read as')!.textContent).toBe('Windows 1252')
     await pick('Read as', 'Central European (Windows 1250)')
     await vi.waitFor(() => expect(shown()).toBe('často'))
     expect(router.currentRoute.value.query).toEqual({ preview: 'old.txt', encoding: 'windows-1250' })
@@ -78,13 +81,13 @@ describe('TextViewer', () => {
   })
 
   it('can’t be edited while some of it can’t be read', async () => {
-    const { root, button, typed, click } = await openFile({ content: 'Andr�', exact: false })
+    const { root, button, isEditing, click } = await openFile({ content: 'Andr�', exact: false })
     expect(button('Edit').disabled).toBe(true)
     expect(root.textContent).toContain('Some of this can’t be read as UTF-8')
     await click('Edit')
-    expect(typed()).toBeUndefined()
+    expect(isEditing()).toBe(false)
     const asNew = await openFile({ content: 'Andr\uFFFD', exact: false }, { initialEdit: true })
-    expect(asNew.typed()).toBeUndefined()
+    expect(asNew.isEditing()).toBe(false)
   })
 
   it('saves it as another encoding, and reads it as that from then on', async () => {
@@ -114,13 +117,13 @@ describe('TextViewer', () => {
   })
 
   it('keeps what was typed when it can’t be saved', async () => {
-    const { click, type, typed, write, root } = await openFile({ content: 'André', encoding: 'windows-1252' })
+    const { click, type, shown, isEditing, write, root } = await openFile({ content: 'André', encoding: 'windows-1252' })
     write.mockRejectedValue(new Error('“č” can’t be saved in this encoding.'))
     await click('Edit')
     type('často')
     await click('Save')
     await vi.waitFor(() => expect(root.textContent).toContain('“č” can’t be saved'))
-    expect(typed()).toBe('často')
+    expect([shown(), isEditing()]).toEqual(['často', true])
   })
 
   it('merges with a change made elsewhere line by line, whatever the line breaks', async () => {
@@ -134,13 +137,13 @@ describe('TextViewer', () => {
   })
 
   it('saves nothing over a change it can’t read', async () => {
-    const { click, type, typed, write, root } = await openFile({ content: 'one' })
+    const { click, type, shown, isEditing, write, root } = await openFile({ content: 'one' })
     write.mockRejectedValue(new EditConflictError({ content: '�', version: 'v2', encoding: 'utf-8', exact: false }))
     await click('Edit')
     type('two')
     await click('Save')
     await vi.waitFor(() => expect(root.textContent).toContain('can’t be read any more'))
     expect(write).toHaveBeenCalledOnce()
-    expect(typed()).toBe('two')
+    expect([shown(), isEditing()]).toEqual(['two', true])
   })
 })

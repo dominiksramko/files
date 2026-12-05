@@ -30,7 +30,14 @@ function onEscape(event: KeyboardEvent) {
   clear()
 }
 
-defineExpose({ focus: () => field.value?.focus() })
+// select: focuses it with its text selected, so that typing replaces that.
+defineExpose({
+  focus: () => field.value?.focus(),
+  select: () => {
+    field.value?.focus()
+    field.value?.select()
+  },
+})
 </script>
 
 <template>

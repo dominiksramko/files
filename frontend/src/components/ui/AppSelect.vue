@@ -11,7 +11,9 @@ defineOptions({ inheritAttrs: false })
 // when there's no room below). Other attributes — class, aria-label — go to
 // the button. The list is as wide as its options need, from the button's left edge
 // on; align="right" for a narrow button at the right of the page, where they would
-// be cut short.
+// be cut short. subtle: no more than small text, for something that is rarely changed
+// (a file's encoding); heading says over the list what it's about, and the slot
+// "selected" what to show in place of the option's label.
 //
 // From the keyboard it works as ARIA describes a select-only combobox. The
 // button keeps the focus the whole time (so a modal's focus trap is none the
@@ -25,6 +27,8 @@ const props = defineProps<{
   options: { label: string; value: string | number }[]
   disabled?: boolean
   align?: 'left' | 'right'
+  subtle?: boolean
+  heading?: string
 }>()
 
 const emit = defineEmits<{
@@ -145,7 +149,7 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <AppDropdown ref="dropdown" match-width :align="align" class="w-full min-w-0">
+  <AppDropdown ref="dropdown" match-width :align="align" :class="subtle ? 'min-w-0' : 'w-full min-w-0'">
     <template #trigger>
       <button
         type="button"
@@ -157,17 +161,21 @@ function onKeydown(event: KeyboardEvent) {
         :aria-activedescendant="isOpen && activeIndex >= 0 ? optionId(activeIndex) : undefined"
         :disabled="disabled"
         v-bind="$attrs"
-        class="flex w-full items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-left text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+        class="flex items-center rounded-lg text-left disabled:opacity-50 disabled:cursor-not-allowed"
+        :class="subtle
+          ? ['max-w-full px-2 py-1.5 text-xs transition-colors hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-blue-500', isOpen ? 'bg-zinc-800 text-white' : 'text-zinc-400']
+          : 'w-full gap-2 bg-zinc-800 border border-zinc-700 px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500'"
         @click="onClick"
         @keydown="onKeydown"
         @keyup.space.prevent
       >
-        <span class="min-w-0 flex-1 truncate">{{ selectedLabel }}</span>
-        <AppIcon name="chevronDown" class="size-4 shrink-0 text-zinc-400 transition-transform" :class="isOpen ? 'rotate-180' : ''" />
+        <span class="min-w-0 flex-1 truncate"><slot name="selected">{{ selectedLabel }}</slot></span>
+        <AppIcon v-if="!subtle" name="chevronDown" class="size-4 shrink-0 text-zinc-400 transition-transform" :class="isOpen ? 'rotate-180' : ''" />
       </button>
     </template>
 
     <!-- The focus stays on the button: a press on the list mustn't take it -->
+    <p v-if="heading" class="px-3 pb-1 pt-1.5 text-xs text-zinc-400" aria-hidden="true">{{ heading }}</p>
     <ul :id="listId" role="listbox" @mousedown.prevent>
       <li
         v-for="(option, index) in options"

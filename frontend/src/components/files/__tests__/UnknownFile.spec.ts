@@ -13,6 +13,9 @@ vi.hoisted(() => {
     ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) as unknown as MediaQueryList
 })
 
+// The editor measures its text, which jsdom doesn't lay out.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+
 const cleanups: (() => void)[] = []
 afterEach(() => {
   cleanups.splice(0).forEach((cleanup) => cleanup())
@@ -38,7 +41,7 @@ async function openPreview({ isText, size = 32 }: { isText: boolean; size?: numb
   app.mount(root)
   cleanups.push(() => { app.unmount(); root.remove() })
   const button = (label: string) => [...document.querySelectorAll('button')].find((candidate) => candidate.textContent!.trim() === label)
-  return { read, button, shown: () => document.querySelector('pre')?.textContent }
+  return { read, button, shown: () => document.querySelector('.cm-content')?.textContent }
 }
 
 describe('a file of an unknown type', () => {
@@ -53,7 +56,7 @@ describe('a file of an unknown type', () => {
     await vi.waitFor(() => expect(button('View as text')).toBeDefined())
     expect(shown()).toBeUndefined()
     button('View as text')!.click()
-    await vi.waitFor(() => expect(shown()).toBe('MZ\u0090'))
+    await vi.waitFor(() => expect(shown()).toBe('MZ•')) // a dot for what can't be shown
     expect(button('Edit')!.disabled).toBe(true)
     expect(document.body.textContent).toContain('This isn’t a text file')
   })

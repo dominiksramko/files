@@ -31,6 +31,7 @@ export const icons = {
 
   // ── Navigation ─────────────────────────────────────────────────────────────
   chevronDown:  { d: 'M19 9l-7 7-7-7' },
+  chevronUp:    { d: 'M5 15l7-7 7 7' },
   chevronLeft:  { d: 'M15 19l-7-7 7-7' },
   chevronRight: { d: 'M9 5l7 7-7 7' },
 

@@ -28,6 +28,18 @@ export function withLineBreaks(text: string, lineBreak: LineBreak): string {
   return text.replace(/\r\n?|\n/g, lineBreak)
 }
 
+// The one change that makes next of current, as small as it can be: what is the same at
+// their start and end stays (and with it the cursor there). null when they are the same.
+export function smallestChange(current: string, next: string): { from: number; to: number; insert: string } | null {
+  if (current === next) return null
+  const shorter = Math.min(current.length, next.length)
+  let start = 0
+  while (start < shorter && current[start] === next[start]) start++
+  let end = 0
+  while (end < shorter - start && current[current.length - 1 - end] === next[next.length - 1 - end]) end++
+  return { from: start, to: current.length - end, insert: next.slice(start, next.length - end) }
+}
+
 // Joins text onto one line, for things a file keeps on a single line (a title,
 // a task): each line break, with the spaces around it, becomes one space.
 export function singleLine(text: string): string {

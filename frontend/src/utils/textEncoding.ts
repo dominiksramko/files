@@ -47,6 +47,12 @@ export function encodingLabel(encoding: string): string {
   return TEXT_ENCODINGS.find(({ value }) => value === encoding)?.label ?? encoding
 }
 
+// "Windows 1252" for "Western European (Windows 1252)".
+export function encodingShortLabel(encoding: string): string {
+  const label = encodingLabel(encoding)
+  return label.match(/\((.+)\)$/)?.[1] ?? label
+}
+
 // Whether the server recognises a file saved in this by itself.
 export function tellsItself(encoding: string): boolean {
   return encoding === 'utf-8' || encoding.endsWith('-bom')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodingOptions, keepTextEncoding, tellsItself, textEncodingFrom, withTextEncoding } from '@/utils/textEncoding'
+import { encodingOptions, encodingShortLabel, keepTextEncoding, tellsItself, textEncodingFrom, withTextEncoding } from '@/utils/textEncoding'
 
 const offered = (purpose: 'read' | 'save', current: string) => encodingOptions(purpose, current).map(({ value }) => value)
 
@@ -12,6 +12,12 @@ describe('encodingOptions', () => {
   it('always has the one the file is in', () => {
     expect(offered('read', 'utf-8-bom')).toContain('utf-8-bom')
     expect(offered('save', 'utf-16le')).toContain('utf-16le')
+  })
+})
+
+describe('encodingShortLabel', () => {
+  it('leaves the part of the world to the list', () => {
+    expect(['utf-8', 'utf-8-bom', 'windows-1250', 'shift_jis'].map(encodingShortLabel)).toEqual(['UTF-8', 'UTF-8 with BOM', 'Windows 1250', 'Shift JIS'])
   })
 })
 

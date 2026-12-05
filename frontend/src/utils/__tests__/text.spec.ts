@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lineBreakOf, normalizeLineBreaks, singleLine, withLineBreaks } from '@/utils/text'
+import { lineBreakOf, normalizeLineBreaks, singleLine, smallestChange, withLineBreaks } from '@/utils/text'
 
 describe('normalizeLineBreaks', () => {
   it.each([
@@ -38,6 +38,24 @@ describe('withLineBreaks', () => {
 
   it('leaves what only looks like one, which a text box keeps too', () => {
     expect(withLineBreaks('one\u2028two\u0085', '\n')).toBe('one\u2028two\u0085')
+  })
+})
+
+describe('smallestChange', () => {
+  it.each([
+    ['one two three', 'one 2 three', { from: 4, to: 7, insert: '2' }],
+    ['one', 'one two', { from: 3, to: 3, insert: ' two' }],
+    ['one two', 'two', { from: 0, to: 4, insert: '' }],
+    ['aaa', 'aaaa', { from: 3, to: 3, insert: 'a' }],
+    ['aaaa', 'aa', { from: 2, to: 4, insert: '' }],
+    ['', 'new', { from: 0, to: 0, insert: 'new' }],
+  ])('makes %j into %j', (current, next, change) => {
+    expect(smallestChange(current, next)).toEqual(change)
+    expect(current.slice(0, change.from) + change.insert + current.slice(change.to)).toBe(next)
+  })
+
+  it('is nothing for the same text', () => {
+    expect(smallestChange('same', 'same')).toBeNull()
   })
 })
 

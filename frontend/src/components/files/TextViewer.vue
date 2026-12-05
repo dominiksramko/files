@@ -1,19 +1,32 @@
+<script lang="ts">
+import { defineAsyncComponent, h } from 'vue'
+
+// Larger than the rest of the preview together: loaded once a text is opened.
+const loadEditor = () => import('@/components/files/CodeEditor.vue')
+const CodeEditor = defineAsyncComponent({
+  loader: loadEditor,
+  errorComponent: () => h('p', { class: 'p-6 text-sm text-red-400' }, 'The text viewer couldn’t be loaded. Reload the page to try again.'),
+})
+</script>
+
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FileEntry } from '@/types'
 import { EditConflictError, files as filesApi, type VersionedContent } from '@/utils/api'
 import { useFileContent } from '@/composables/useFileContent'
 import { useToast } from '@/composables/useToast'
 import { isMarkdownFile } from '@/utils/formatters'
-import { highlightFile } from '@/utils/highlight'
 import { mergeText } from '@/utils/merge'
 import { queryString } from '@/utils/query'
 import { renderMarkdown } from '@/utils/markdown'
 import { lineBreakOf, withLineBreaks } from '@/utils/text'
-import { encodingLabel, encodingOptions, tellsItself, textEncodingFrom, withTextEncoding } from '@/utils/textEncoding'
+import { encodingLabel, encodingOptions, encodingShortLabel, tellsItself, textEncodingFrom, withTextEncoding } from '@/utils/textEncoding'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import EditableFileState from '@/components/files/EditableFileState.vue'
+
+loadEditor().catch(() => {}) // while the text comes; a failure is seen when it's shown
 
 // onlyIfText: for a file whose name doesn't say what it is; notText: it isn't text.
 // readOnly: it's known not to be, and shown all the same.
@@ -35,7 +48,8 @@ function readAs(encoding: string | undefined) {
 
 // The file as last read or saved: what the viewer shows.
 const synced = shallowRef<VersionedContent | null>(null)
-const textContent = computed(() => synced.value?.content ?? null)
+// With \n for every line break, as the editor has it.
+const shownText = computed(() => withLineBreaks(synced.value?.content ?? '', '\n'))
 
 // Set when the file changes elsewhere during an edit; saving then merges.
 const changedElsewhere = ref(false)
@@ -77,30 +91,27 @@ watch(chosenEncoding, () => { if (synced.value && !editing.value) reloadContent(
 
 // ── Edit mode ─────────────────────────────────────────────────────────────
 const editing     = ref(false)
-const editContent = ref('') // with \n for every line break, as a text box has it
 const saving      = ref(false)
 const saveError   = ref('')
-const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const editor      = ref<{ currentText: () => string; setText: (text: string) => void; openFind: () => void } | null>(null)
 const editBase    = shallowRef<VersionedContent | null>(null) // the version the edit started from
 
 // Saved in the encoding the file is in, unless another one is chosen.
 const chosenSaveEncoding = ref<string | null>(null)
 const saveEncoding = computed(() => chosenSaveEncoding.value ?? editBase.value?.encoding ?? 'utf-8')
 
-async function startEdit() {
+function startEdit() {
   const file = synced.value
   if (!file?.exact || props.readOnly) return
   editBase.value = file
-  editContent.value = withLineBreaks(file.content, '\n')
   chosenSaveEncoding.value = null
   saveError.value = ''
   changedElsewhere.value = false
   editing.value = true
-  await nextTick()
-  textareaRef.value?.focus()
 }
 
 function cancelEdit() {
+  editor.value?.setText(shownText.value)
   editing.value = false
   saveError.value = ''
   if (changedElsewhere.value) reloadContent()
@@ -112,10 +123,10 @@ function cancelEdit() {
 // are saved straight away; where both changed the same lines, both versions go into
 // the editor between conflict markers for the user to resolve and save again.
 async function save() {
-  if (!editBase.value) return
+  if (!editBase.value || !editor.value || saving.value) return
   saving.value = true
   saveError.value = ''
-  let edited = editContent.value
+  let edited = editor.value.currentText()
   let merged = false
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -139,7 +150,7 @@ async function save() {
         editBase.value = err.current
         changedElsewhere.value = false
         if (result.conflicts) {
-          editContent.value = result.text
+          editor.value?.setText(result.text)
           showToast('This file was changed elsewhere in the same places — keep what you want between the markers, then save again', 'error')
           return
         }
@@ -155,15 +166,11 @@ async function save() {
   }
 }
 
-// ── Markdown + syntax highlighting ────────────────────────────────────────
+// ── Markdown ──────────────────────────────────────────────────────────────
 const isMarkdown = computed(() => isMarkdownFile(props.entry.mime, props.entry.name))
 
-const renderedMarkdown = computed(() => {
-  if (!isMarkdown.value || textContent.value === null) return ''
-  return renderMarkdown(textContent.value, props.entry.path)
-})
-
-const highlighted = computed(() => highlightFile(props.entry.name, textContent.value ?? ''))
+const isRendered = computed(() => isMarkdown.value && !editing.value)
+const renderedMarkdown = computed(() => (isRendered.value && synced.value ? renderMarkdown(synced.value.content, props.entry.path) : ''))
 </script>
 
 <template>
@@ -203,30 +210,47 @@ const highlighted = computed(() => highlightFile(props.entry.name, textContent.v
         <span v-else-if="readOnly" class="text-zinc-400">This isn’t a text file, so it can’t be edited</span>
         <span v-else-if="!editing && !synced.exact" class="text-amber-400">Some of this can’t be read as {{ encodingLabel(synced.encoding) }}, so it can’t be edited. Try another encoding.</span>
       </p>
-      <!-- One place for both: what it's read as and, while it's edited, saved as -->
-      <div class="ml-auto flex shrink-0 items-center gap-2">
-        <span class="hidden text-xs text-zinc-400 sm:block">{{ editing ? 'Save as' : 'Read as' }}</span>
-        <div class="w-40 sm:w-72">
-          <AppSelect
-            v-if="editing"
-            key="save"
-            :model-value="saveEncoding"
-            :options="encodingOptions('save', saveEncoding)"
-            :disabled="saving"
-            align="right"
-            aria-label="Save as"
-            @update:model-value="chosenSaveEncoding = String($event)"
-          />
-          <AppSelect
-            v-else
-            key="read"
-            :model-value="synced.encoding"
-            :options="encodingOptions('read', synced.encoding)"
-            align="right"
-            aria-label="Read as"
-            @update:model-value="readAs(String($event))"
-          />
-        </div>
+      <div class="ml-auto flex min-w-0 items-center gap-1">
+        <button
+          v-if="!isRendered"
+          type="button"
+          class="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+          title="Find (Ctrl+F)"
+          aria-label="Find"
+          @click="editor?.openFind()"
+        >
+          <AppIcon name="search" class="size-4" />
+        </button>
+        <!-- One place for both: what it's read as and, while it's edited, saved as -->
+        <AppSelect
+          v-if="editing"
+          key="save"
+          :model-value="saveEncoding"
+          :options="encodingOptions('save', saveEncoding)"
+          :disabled="saving"
+          subtle
+          align="right"
+          heading="Save as"
+          aria-label="Save as"
+          title="Encoding to save it in"
+          @update:model-value="chosenSaveEncoding = String($event)"
+        >
+          <template #selected>{{ encodingShortLabel(saveEncoding) }}</template>
+        </AppSelect>
+        <AppSelect
+          v-else
+          key="read"
+          :model-value="synced.encoding"
+          :options="encodingOptions('read', synced.encoding)"
+          subtle
+          align="right"
+          heading="Read as"
+          aria-label="Read as"
+          title="Encoding it’s read in"
+          @update:model-value="readAs(String($event))"
+        >
+          <template #selected>{{ encodingShortLabel(synced.encoding) }}</template>
+        </AppSelect>
       </div>
     </div>
 
@@ -238,22 +262,12 @@ const highlighted = computed(() => highlightFile(props.entry.name, textContent.v
         :load-error="textError"
         :too-large="textTooLarge"
       >
-        <textarea
-          v-if="editing"
-          ref="textareaRef"
-          v-model="editContent"
-          class="flex-1 w-full bg-zinc-900 text-zinc-100 font-mono text-sm leading-relaxed p-6 resize-none focus:outline-none"
-          spellcheck="false"
-        />
         <article
-          v-else-if="isMarkdown && textContent !== null"
+          v-if="synced && isRendered"
           class="flex-1 overflow-y-auto min-h-0 markdown-body px-8 py-6 w-full bg-zinc-900"
           v-html="renderedMarkdown"
         />
-        <pre
-          v-else-if="textContent !== null"
-          class="flex-1 overflow-auto min-h-0 text-sm leading-relaxed p-6 bg-zinc-900"
-        ><code class="hljs block" v-html="highlighted" /></pre>
+        <CodeEditor v-else-if="synced" ref="editor" :text="shownText" :name="entry.name" :editable="editing" @save="save" />
       </EditableFileState>
     </div>
   </div>
