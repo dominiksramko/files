@@ -184,9 +184,13 @@ func scaledSide(side int, scale float64) int {
 	return max(1, int(math.Round(float64(side)*scale)))
 }
 
+// thumbScaler keeps small print and fine lines sharp. A bilinear one, half as costly,
+// blurs them visibly.
+var thumbScaler = draw.CatmullRom
+
 func scaleTo(src image.Image, width, height int) image.Image {
 	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
-	draw.BiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
+	thumbScaler.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
 	return dst
 }
 
@@ -206,7 +210,7 @@ func generateMagickThumb(ctx context.Context, srcPath, mime string, dst outputs)
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 
-	rasterSize := strconv.Itoa(PreviewMaxDim)
+	rasterSize := strconv.Itoa(toolMaxDim)
 
 	// Build the convert argument list based on format:
 	//   ICO  — composite all frames with the largest as base canvas, so all
@@ -324,12 +328,10 @@ func generatePDFThumb(ctx context.Context, srcPath string, dst outputs) error {
 	}
 	defer os.RemoveAll(dir)
 
-	rasterSize := strconv.Itoa(PreviewMaxDim)
-	// -r sets DPI; 150 is enough for a 640px preview of a typical A4 page.
 	// -f 1 -l 1 renders only the first page. Output files are <prefix>-1.png.
 	if out, err := media.Command(ctx,
-		"pdftoppm", "-r", "150", "-f", "1", "-l", "1", "-png",
-		"-scale-to", rasterSize,
+		"pdftoppm", "-f", "1", "-l", "1", "-png",
+		"-scale-to", strconv.Itoa(toolMaxDim),
 		srcPath, filepath.Join(dir, "p"),
 	).CombinedOutput(); err != nil {
 		return fmt.Errorf("pdftoppm: %w: %s", err, strings.TrimSpace(string(out)))
@@ -352,9 +354,8 @@ func generateSVGThumb(ctx context.Context, srcPath string, dst outputs) error {
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 
-	// Rasterise at the preview's size, 2× the square's, so scaling it down is high quality.
-	rasterSize := strconv.Itoa(PreviewMaxDim)
-	if out, err := media.Command(ctx, "rsvg-convert", "--width", rasterSize, srcPath, "-o", tmp.Name()).CombinedOutput(); err != nil {
+	rasterSize := strconv.Itoa(toolMaxDim)
+	if out, err := media.Command(ctx, "rsvg-convert", "--width", rasterSize, "--height", rasterSize, "--keep-aspect-ratio", srcPath, "-o", tmp.Name()).CombinedOutput(); err != nil {
 		return fmt.Errorf("rsvg-convert: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 
@@ -398,12 +399,10 @@ func generateVideoThumb(ctx context.Context, srcPath string, dst outputs) error 
 	frame.Close()
 	defer os.Remove(frame.Name())
 
-	// Within 2× the preview's size (never enlarged): enough for writeThumbs
-	// to scale down well, without a 4K frame to encode and decode.
-	maxSide := 2 * PreviewMaxDim
+	// Never enlarged, but without a 4K frame to encode and decode.
 	filter := fmt.Sprintf(
 		"scale=w='min(iw,%d)':h='min(ih,%d)':force_original_aspect_ratio=decrease",
-		maxSide, maxSide,
+		toolMaxDim, toolMaxDim,
 	)
 
 	// -ss before -i uses fast keyframe seeking (fine for thumbnails).
@@ -509,7 +508,6 @@ func squareCrop(src image.Image, size int) image.Image {
 	srcRect := image.Rect(x0, y0, x0+side, y0+side)
 
 	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
-	// Scale the crop rectangle directly to the destination — one GPU-friendly pass.
-	draw.BiLinear.Scale(dst, dst.Bounds(), src, srcRect, draw.Over, nil)
+	thumbScaler.Scale(dst, dst.Bounds(), src, srcRect, draw.Over, nil)
 	return dst
 }

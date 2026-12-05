@@ -56,8 +56,7 @@ func TestRemoveUnused(t *testing.T) {
 	addThumbnail(t, service, "unused", "done", longAgo)
 	addThumbnail(t, service, "failed", "error", longAgo)
 	addThumbnail(t, service, "making", "pending", longAgo)
-	addThumbnail(t, service, "lost", "done", time.Now())
-	os.Remove(filepath.Join(service.cacheDir, "lost.jpg"))
+	os.Remove(addThumbnail(t, service, "lost", "done", time.Now()))
 	// Made before thumbnails came with a preview: made again when next listed.
 	addThumbnail(t, service, "noPreview", "done", time.Now())
 	os.Remove(filepath.Join(service.cacheDir, "noPreview-preview.jpg"))
@@ -166,6 +165,34 @@ func TestServedPreviewsKeepTheirThumbnail(t *testing.T) {
 	}
 	if _, ok := service.PreviewPathByHash("unknown"); ok {
 		t.Error("preview of an unknown file served")
+	}
+}
+
+func TestThumbnailsOfAnotherSizeAreMadeAgain(t *testing.T) {
+	db, cacheDir := testutil.OpenDB(t), t.TempDir()
+	service, err := New(db, cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addThumbnail(t, service, "current", "done", time.Now())
+	// As the version before left one: the square without its size in the name.
+	former := addThumbnail(t, service, "former", "done", time.Now())
+	if err := os.Rename(former, filepath.Join(cacheDir, "former.jpg")); err != nil {
+		t.Fatal(err)
+	}
+
+	if service, err = New(db, cacheDir); err != nil { // the server starts
+		t.Fatal(err)
+	}
+	if thumbnailRecorded(t, service, "former") {
+		t.Error("the one of another size still counts as there")
+	}
+	if !thumbnailRecorded(t, service, "current") {
+		t.Error("one of this size is gone, too")
+	}
+	left, err := filepath.Glob(filepath.Join(cacheDir, "former*"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("left in the cache: %q", left)
 	}
 }
 

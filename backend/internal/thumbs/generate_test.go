@@ -59,9 +59,9 @@ func TestScaleForThumbs(t *testing.T) {
 		width, height int
 		want          image.Point
 	}{
-		{"portrait photo", 1170, 2080, image.Pt(360, 640)},
-		{"landscape photo", 4000, 3000, image.Pt(640, 480)},
-		{"panorama keeps the square's size", 3000, 500, image.Pt(1920, 320)},
+		{"portrait photo", 1170, 2080, image.Pt(512, 910)},
+		{"landscape photo", 4000, 3000, image.Pt(683, 512)},
+		{"panorama keeps the square's size", 6000, 1000, image.Pt(3072, 512)},
 		{"already small", 200, 100, image.Pt(200, 100)},
 		{"exactly the preview's size", 640, 640, image.Pt(640, 640)},
 	} {
@@ -244,6 +244,6 @@ func TestGenerateVideoThumbKeepsTheVideosShape(t *testing.T) {
 	if err := generateVideoThumb(context.Background(), video, dst); err != nil {
 		t.Fatal(err)
 	}
-	assertSize(t, "preview", decodeJPEG(t, dst.preview), image.Pt(640, 272))
+	assertSize(t, "preview", decodeJPEG(t, dst.preview), image.Pt(640, 273))
 	assertSize(t, "square", decodeJPEG(t, dst.square), image.Pt(ThumbMaxDim, ThumbMaxDim))
 }

@@ -21,12 +21,17 @@ var toolTimeout = 2 * time.Minute
 // Each thumbnailed file gets two: a square for file lists, and the whole
 // picture within PreviewMaxDim, which the preview shows while the file itself
 // loads. The preview's is stretched to the screen only briefly, so it's
-// compressed harder.
+// compressed harder. The square is shown about 300 pixels wide on a large screen
+// and half of that on a phone, whose pixels are two or three times as fine.
 const (
-	ThumbMaxDim    = 320
+	ThumbMaxDim    = 512
 	PreviewMaxDim  = 640
-	thumbQuality   = 80
+	thumbQuality   = 75
 	previewQuality = 50
+
+	// What has to be drawn by a tool first (a PDF's page, a video's frame) is made
+	// within this: large enough that the square isn't enlarged unless it's a strip.
+	toolMaxDim = 2 * PreviewMaxDim
 )
 
 // unusedThumbAge: a thumbnail not shown for this long is deleted — its file
@@ -107,6 +112,11 @@ func New(db *sql.DB, cacheDir string) (*Service, error) {
 		hub:      newHub(),
 		sem:      make(chan struct{}, maxConcurrent),
 	}
+	// Now, not only with the next cleanup: those made in another size are gone for
+	// the lists, too, and have to be made again.
+	if err := service.RemoveUnused(); err != nil {
+		return nil, err
+	}
 	go service.periodicCleanup()
 	return service, nil
 }
@@ -185,10 +195,16 @@ func previewFile(thumbFile string) string {
 	return strings.TrimSuffix(thumbFile, ".jpg") + "-preview.jpg"
 }
 
+// squareFile is the name of the square one. Its size is part of it: when that changes,
+// those made before count as lost, and are made again.
+func squareFile(thumbFile string) string {
+	return fmt.Sprintf("%s-%d.jpg", strings.TrimSuffix(thumbFile, ".jpg"), ThumbMaxDim)
+}
+
 // cachedFiles returns where both thumbnails of the record thumbFile are kept.
 func (s *Service) cachedFiles(thumbFile string) outputs {
 	return outputs{
-		square:  filepath.Join(s.cacheDir, thumbFile),
+		square:  filepath.Join(s.cacheDir, squareFile(thumbFile)),
 		preview: filepath.Join(s.cacheDir, previewFile(thumbFile)),
 	}
 }
@@ -254,13 +270,11 @@ func (s *Service) RemoveUnused() error {
 			continue
 		}
 		unused = append(unused, hash)
-		s.removeFiles(files)
+		s.removeFiles(thumbFile)
 	}
 	rows.Close()
-	for _, hash := range unused {
-		if _, err := s.db.Exec(`DELETE FROM thumbnails WHERE content_hash = ? AND status != 'pending'`, hash); err != nil {
-			return fmt.Errorf("delete thumbnail record: %w", err)
-		}
+	if err := s.forget(unused); err != nil {
+		return fmt.Errorf("delete thumbnail records: %w", err)
 	}
 	if len(unused) > 0 {
 		log.Printf("thumbs: removed %d unused thumbnails", len(unused))
@@ -275,6 +289,25 @@ func (s *Service) RemoveUnused() error {
 	return nil
 }
 
+// forget deletes the records of finished thumbnails, all in one go: after a change of
+// their size it's every one there is.
+func (s *Service) forget(hashes []string) error {
+	if len(hashes) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, hash := range hashes {
+		if _, err := tx.Exec(`DELETE FROM thumbnails WHERE content_hash = ? AND status != 'pending'`, hash); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // recentlyUsed reports whether both thumbnails exist and were used within
 // unusedThumbAge (recorded on the square's file).
 func recentlyUsed(files outputs) bool {
@@ -286,9 +319,11 @@ func recentlyUsed(files outputs) bool {
 	return err == nil
 }
 
-// removeFiles deletes both thumbnails, reporting whether any was there.
-func (s *Service) removeFiles(files outputs) (removed bool) {
-	for _, path := range []string{files.square, files.preview} {
+// removeFiles deletes both thumbnails of a record, reporting whether any was there —
+// also the square of 320 pixels made before its size was part of the name.
+func (s *Service) removeFiles(thumbFile string) (removed bool) {
+	files := s.cachedFiles(thumbFile)
+	for _, path := range []string{files.square, files.preview, filepath.Join(s.cacheDir, thumbFile)} {
 		if err := os.Remove(path); err == nil {
 			removed = true
 		} else if !os.IsNotExist(err) {
@@ -392,7 +427,7 @@ func (s *Service) ClearAll() error {
 
 	deleted := 0
 	for _, thumbFile := range thumbFiles {
-		if s.removeFiles(s.cachedFiles(thumbFile)) {
+		if s.removeFiles(thumbFile) {
 			deleted++
 		}
 	}
